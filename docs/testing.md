@@ -31,10 +31,21 @@ Os testes de integração usam **Testcontainers** e precisam de Docker: sobem um
 | `HealthProbesTest` | Integração (PostgreSQL) | `/actuator/health/*` e `/health*` em texto puro |
 | `infrastructure.persistence.SchemaCompatibilityTest` | Integração (PostgreSQL) | Compatibilidade de banco com o .NET nos dois sentidos (abaixo) |
 
+### Order Service
+
+| Classe | Tipo | O que garante |
+|---|---|---|
+| `domain.OrderTest` | Unitário | Invariantes de `Order`: e-mail, itens, produto sem repetição, total, cancelamento único |
+| `application.OrderServiceTest` | Unitário (Mockito) | Criação: preço do catálogo, itens somados, 422 com todos os motivos, Catalog fora do ar, evento no outbox na mesma transação |
+| `infrastructure.catalog.CatalogHttpClientTest` | Integração (servidor HTTP real) | Cliente do Catalog: parse, 404, retry só em falhas transitórias, **timeout**, **Catalog indisponível**, circuit breaker |
+| `presentation.OrdersApiIntegrationTest` | Integração (PostgreSQL) | API real com o Catalog simulado: 201, 400, 422, 503, cancelamento, pedido e evento gravados juntos, `X-Correlation-Id` |
+| `HealthProbesTest` | Integração (PostgreSQL) | `/actuator/health/*` e `/health*` em texto puro |
+| `infrastructure.persistence.SchemaCompatibilityTest` | Integração (PostgreSQL) | Compatibilidade de banco com o .NET, incluindo as tabelas do outbox do MassTransit |
+
 ## Compatibilidade de banco com o .NET
 
-`SchemaCompatibilityTest` usa como referência o DDL extraído com `pg_dump` de um banco real criado pelo
-EF Core (`src/test/resources/ef-core/catalog-schema.sql`) e prova que:
+Em cada serviço com banco, `SchemaCompatibilityTest` usa como referência o DDL extraído com `pg_dump`
+de um banco real criado pelo EF Core (`src/test/resources/ef-core/*-schema.sql`) e prova que:
 
 1. num banco criado pelo EF, o Flyway faz o baseline e aplica as migrations sem alterar schema nem dados;
 2. um banco criado pelo Flyway é idêntico ao do EF (colunas, tipos, nulidade, constraints, índices) e
@@ -42,7 +53,9 @@ EF Core (`src/test/resources/ef-core/catalog-schema.sql`) e prova que:
 3. reiniciar o serviço não muda nada (migrations idempotentes).
 
 **Validação com as duas implementações reais.** Além do teste automatizado, a troca foi validada com as
-imagens do Catalog .NET e Java, numa cópia do volume de dados real:
+imagens .NET e Java, numa cópia do volume de dados real.
+
+Catalog:
 
 | Cenário | Resultado |
 |---|---|
@@ -50,3 +63,11 @@ imagens do Catalog .NET e Java, numa cópia do volume de dados real:
 | O mesmo banco → Catalog .NET de novo | Pronto; os mesmos 8 produtos |
 | Banco vazio → Catalog Java cria o schema e grava um produto | Pronto |
 | O mesmo banco → Catalog .NET | Pronto, sem erro de migration; lê o produto do Java (JSON idêntico ao do Java) e grava outro |
+
+Order:
+
+| Cenário | Resultado |
+|---|---|
+| Banco criado pelo .NET → Order Java | Pronto; os 42 pedidos existentes listados; Flyway com baseline 0 e V1 a V4; pedido novo gravado com o evento no outbox |
+| O mesmo banco → Order .NET de novo | Pronto, sem erro de migration; 43 pedidos. JSON idêntico ao do Java para um pedido antigo e para o criado pelo Java; cancela o pedido do Java |
+| Volume vazio → Java cria os bancos e grava um pedido → Order .NET | Pronto, sem erro de migration; lê o pedido do Java; cria pedido (201) e recusa por estoque (422) chamando o **Catalog Java** |

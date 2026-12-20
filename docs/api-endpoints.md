@@ -42,6 +42,49 @@ Um `{id}` que não é UUID responde 404, como a restrição de rota `{id:guid}` 
 { "productId": "8eb7b39f-...", "requestedQuantity": 3, "availableQuantity": 10, "isAvailable": true }
 ```
 
+## Order Service (`/api/orders`)
+
+| Método | Rota | Descrição | Respostas |
+|---|---|---|---|
+| `POST` | `/api/orders` | Cria pedido depois de validar cada item no Catalog | 201 + `Location`, 400, 422, 503 |
+| `GET` | `/api/orders?page=1&pageSize=20` | Lista do mais recente para o mais antigo; `pageSize` de 1 a 100 | 200 |
+| `GET` | `/api/orders/{id}` | Consulta pedido | 200, 404 |
+| `POST` | `/api/orders/{id}/cancel` | Cancela pedido; 400 se já estiver cancelado | 200, 400, 404 |
+
+**Criação**
+
+```json
+{ "customerEmail": "ana@exemplo.com", "items": [ { "productId": "8eb7b39f-...", "quantity": 2 } ] }
+```
+
+- O preço vem sempre do Catalog, nunca do cliente, e fica gravado no item (snapshot).
+- Itens repetidos do mesmo produto viram uma linha só, com as quantidades somadas.
+- Para cada produto, o Order consulta `GET /api/products/{id}` e `GET /api/products/{id}/availability`.
+- Produto inexistente, item sem produto ou estoque insuficiente: **422** com todos os motivos de uma vez.
+- Catalog fora do ar (depois das novas tentativas) ou com o circuito aberto: **503**.
+
+| Campo de entrada | Regra |
+|---|---|
+| `customerEmail` | obrigatório, e-mail válido, até 254 caracteres |
+| `items` | ao menos um |
+| `items[].quantity` | de 1 a 1000 |
+
+**Pedido**
+
+```json
+{
+  "id": "186676af-...", "customerEmail": "ana@exemplo.com", "status": "Created",
+  "totalAmount": 699.80, "createdAt": "2026-12-19T01:11:59.123456Z", "cancelledAt": null,
+  "items": [ { "productId": "8eb7b39f-...", "productName": "Teclado mecânico",
+               "unitPrice": 349.90, "quantity": 2, "subtotal": 699.80 } ]
+}
+```
+
+`status` é `Created` ou `Cancelled`.
+
+**Correlação.** O Order lê o header `X-Correlation-Id` (ou gera um, se faltar ou não for UUID),
+devolve-o na resposta, coloca-o nos logs da requisição e no evento `OrderCreated`.
+
 ## Erros (ProblemDetails, RFC 9457)
 
 | Situação | Status | Corpo |
@@ -50,6 +93,8 @@ Um `{id}` que não é UUID responde 404, como a restrição de rota `{id:guid}` 
 | JSON malformado | 400 | `errors` com o caminho do JSON (`$.price`) e `request` |
 | Regra de negócio violada | 400 | `title: "Regra de negócio violada."`, mensagem em `detail` |
 | Recurso inexistente | 404 | `title: "Not Found"` |
+| Pedido recusado pelo catálogo | 422 | `title: "Pedido recusado."`, `errors` com a lista de motivos |
+| Catalog indisponível, ao criar pedido | 503 | `title: "Catálogo indisponível."` |
 | Erro inesperado | 500 | sem detalhes internos |
 
 O `type` aponta para a seção da RFC 9110 de cada status, como no ASP.NET. Diferença conhecida: o
@@ -60,7 +105,7 @@ Spring inclui `instance` (o caminho da requisição), campo opcional da RFC que 
 | Endpoint | Resposta | Consulta |
 |---|---|---|
 | `/health/live` | `Healthy` (200) | Nada: o processo responde |
-| `/health/ready` | `Healthy` (200) ou `Unhealthy` (503) | Dependências essenciais (Catalog: PostgreSQL) |
+| `/health/ready` | `Healthy` (200) ou `Unhealthy` (503) | Dependências essenciais (Catalog e Order: PostgreSQL) |
 | `/health` | `Healthy` (200) ou `Unhealthy` (503) | Todos os indicadores |
 | `/actuator/health/liveness` e `/actuator/health/readiness` | JSON do Actuator | Os mesmos grupos |
 

@@ -70,7 +70,7 @@ O banco pode ter sido criado por qualquer uma das implementações, e a outra pr
 | Banco criado pelo .NET, Java sobe | O Flyway não pode recriar tabelas que já existem. |
 | Banco criado pelo Java, .NET sobe | O EF Core não pode tentar aplicar migrations já aplicadas. |
 
-Estratégia (implementada no Catalog; no Order, na Etapa 3):
+Estratégia:
 
 1. **Migrations idempotentes.** O schema do domínio é criado com `CREATE TABLE IF NOT EXISTS` e
    `CREATE INDEX IF NOT EXISTS`, idêntico ao gerado pelo EF.
@@ -85,9 +85,24 @@ Estratégia (implementada no Catalog; no Order, na Etapa 3):
 4. **Tabelas próprias de cada implementação convivem.** O outbox do Java (`outbox_messages`) e a
    `flyway_schema_history` são ignorados pelo EF; as tabelas do MassTransit são ignoradas pelo Java.
 
-No Catalog, as migrations são `V1__create_products.sql` (schema) e `V2__register_ef_core_history.sql`
-(histórico do EF). A prova está em `SchemaCompatibilityTest` e na validação com as duas implementações
+| Serviço | Migration | Conteúdo |
+|---|---|---|
+| Catalog | `V1__create_products.sql` | Schema do domínio |
+| Catalog | `V2__register_ef_core_history.sql` | Histórico do EF: `InitialCreate` |
+| Order | `V1__create_orders.sql` | Schema do domínio |
+| Order | `V2__create_dotnet_outbox_tables.sql` | Tabelas do outbox do MassTransit (`InboxState`, `OutboxState`, `OutboxMessage`), que o Java não usa |
+| Order | `V3__register_ef_core_history.sql` | Histórico do EF: `InitialCreate` e `AddMessagingOutbox` |
+| Order | `V4__create_outbox_messages.sql` | Outbox desta implementação |
+
+A prova está em `SchemaCompatibilityTest` (um por serviço) e na validação com as duas implementações
 reais, descritas em [testing.md](testing.md).
+
+### Outbox do Order
+
+`outbox_messages` guarda os eventos ainda não entregues ao RabbitMQ: o `OrderCreated` é gravado na mesma
+transação do pedido (se a transação for desfeita, o evento também é), com o JSON do contrato em `payload`
+(`jsonb`). O publicador que entrega e apaga as linhas chega na Etapa 4; até lá, os eventos ficam
+guardados e saem quando ele entrar.
 
 **Consequência a conhecer:** eventos que ficarem no outbox de uma implementação no momento da troca só
 são entregues quando ela voltar. Um `docker compose down` normal dá tempo de o outbox esvaziar (a
