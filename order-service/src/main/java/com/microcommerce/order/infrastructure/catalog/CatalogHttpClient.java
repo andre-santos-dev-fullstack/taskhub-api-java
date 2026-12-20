@@ -74,18 +74,21 @@ class CatalogHttpClient implements CatalogClient {
                 .build());
     }
 
+    // URIs como template: a métrica http.client.requests usa o template como label ("uri"), e não o
+    // caminho com o UUID do produto, que criaria uma série por produto.
     @Override
     public Optional<CatalogProduct> getProduct(UUID productId) {
-        return get("/api/products/" + productId, CatalogProduct.class);
+        return get(CatalogProduct.class, "/api/products/{id}", productId);
     }
 
     @Override
     public Optional<CatalogAvailability> checkAvailability(UUID productId, int quantity) {
-        return get("/api/products/" + productId + "/availability?quantity=" + quantity, CatalogAvailability.class);
+        return get(CatalogAvailability.class, "/api/products/{id}/availability?quantity={quantity}", productId, quantity);
     }
 
-    private <T> Optional<T> get(String uri, Class<T> type) {
-        Supplier<Optional<T>> attempt = () -> attempt(uri, type);
+    private <T> Optional<T> get(Class<T> type, String uriTemplate, Object... variables) {
+        var uri = uriTemplate;
+        Supplier<Optional<T>> attempt = () -> attempt(type, uriTemplate, variables);
         try {
             return Retry.decorateSupplier(retry, CircuitBreaker.decorateSupplier(circuitBreaker, attempt)).get();
         } catch (TransientCatalogFailure e) {
@@ -97,10 +100,10 @@ class CatalogHttpClient implements CatalogClient {
         }
     }
 
-    private <T> Optional<T> attempt(String uri, Class<T> type) {
+    private <T> Optional<T> attempt(Class<T> type, String uri, Object... variables) {
         T body;
         try {
-            body = restClient.get().uri(uri).retrieve().body(type);
+            body = restClient.get().uri(uri, variables).retrieve().body(type);
         } catch (HttpStatusCodeException e) {
             var status = e.getStatusCode();
             if (status.value() == HttpStatus.NOT_FOUND.value()) {

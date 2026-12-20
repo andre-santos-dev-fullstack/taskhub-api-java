@@ -1,9 +1,11 @@
 package com.microcommerce.gateway;
 
+import io.micrometer.common.KeyValue;
 import java.util.UUID;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
+import org.springframework.http.server.reactive.observation.ServerRequestObservationContext;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
@@ -23,6 +25,10 @@ class CorrelationIdFilter implements GlobalFilter, Ordered {
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         var incoming = exchange.getRequest().getHeaders().getFirst(HEADER_NAME);
         var correlationId = incoming == null || incoming.isBlank() ? UUID.randomUUID().toString() : incoming;
+
+        // Liga o CorrelationId ao trace: no Tempo, ele vira um atributo pesquisável do span da requisição.
+        ServerRequestObservationContext.findCurrent(exchange.getAttributes()).ifPresent(context ->
+                context.addHighCardinalityKeyValue(KeyValue.of("correlation.id", correlationId)));
 
         var request = incoming == null || incoming.isBlank()
                 ? exchange.getRequest().mutate().header(HEADER_NAME, correlationId).build()

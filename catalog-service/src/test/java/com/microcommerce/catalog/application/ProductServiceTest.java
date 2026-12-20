@@ -22,6 +22,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -29,6 +31,9 @@ class ProductServiceTest {
 
     @Mock
     private ProductRepository repository;
+
+    @Spy
+    private CatalogMetrics metrics = new CatalogMetrics(new SimpleMeterRegistry());
 
     @InjectMocks
     private ProductService service;
@@ -38,6 +43,7 @@ class ProductServiceTest {
         var response = service.create(new CreateProductRequest("Teclado", null, new BigDecimal("349.90"), 10));
 
         verify(repository).add(any(Product.class));
+        verify(metrics).productCreated();
         assertThat(response.id()).isNotNull();
         assertThat(response.name()).isEqualTo("Teclado");
         assertThat(response.stockQuantity()).isEqualTo(10);

@@ -15,6 +15,12 @@
     <description>Ponto único de entrada: roteamento, CORS e correlação. Sem regra de negócio.</description>
 
     <dependencies>
+        <!-- Traces, métricas e logs (configuração comum aos quatro serviços) -->
+        <dependency>
+            <groupId>com.microcommerce</groupId>
+            <artifactId>observability</artifactId>
+        </dependency>
+
         <!-- Spring Cloud Gateway sobre WebFlux (o starter já traz o servidor reativo). -->
         <dependency>
             <groupId>org.springframework.cloud</groupId>

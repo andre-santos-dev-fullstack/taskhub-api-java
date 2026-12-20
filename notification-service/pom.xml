@@ -15,6 +15,12 @@
     <description>Consome OrderCreated e simula o envio de e-mail ao cliente.</description>
 
     <dependencies>
+        <!-- Traces, métricas e logs (configuração comum aos quatro serviços) -->
+        <dependency>
+            <groupId>com.microcommerce</groupId>
+            <artifactId>observability</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>com.microcommerce</groupId>
             <artifactId>contracts</artifactId>

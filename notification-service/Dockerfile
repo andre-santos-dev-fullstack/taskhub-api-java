@@ -16,6 +16,7 @@ WORKDIR /workspace
 COPY mvnw pom.xml ./
 COPY .mvn .mvn
 COPY contracts/pom.xml contracts/
+COPY observability/pom.xml observability/
 COPY catalog-service/pom.xml catalog-service/
 COPY order-service/pom.xml order-service/
 COPY notification-service/pom.xml notification-service/
@@ -24,6 +25,7 @@ RUN chmod +x mvnw \
     && ./mvnw -B -q -pl notification-service -am dependency:go-offline -DexcludeGroupIds=com.microcommerce
 
 COPY contracts/src contracts/src
+COPY observability/src observability/src
 COPY notification-service/src notification-service/src
 RUN ./mvnw -B -q -pl notification-service -am package -DskipTests \
     && java -Djarmode=tools -jar notification-service/target/notification-service-*.jar \

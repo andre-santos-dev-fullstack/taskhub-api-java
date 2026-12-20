@@ -57,7 +57,7 @@ class SchemaCompatibilityTest {
         assertThat(queryStrings(url, "select count(*)::text from order_items")).containsExactly("1");
         assertThat(queryStrings(url, "select count(*)::text from outbox_messages")).containsExactly("0");
         assertThat(queryStrings(url, "select version || ':' || success from flyway_schema_history order by installed_rank"))
-                .containsExactly("0:true", "1:true", "2:true", "3:true", "4:true");
+                .containsExactly("0:true", "1:true", "2:true", "3:true", "4:true", "5:true");
     }
 
     @Test

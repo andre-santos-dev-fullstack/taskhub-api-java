@@ -6,6 +6,10 @@ spring:
     gateway:
       server:
         webflux:
+          # spring_cloud_gateway_requests: requisições por rota, status e resultado (labels de baixa
+          # cardinalidade; o id da rota, não o caminho).
+          metrics:
+            enabled: true
           httpclient:
             # Serviço fora do ar: falha rápido (502) em vez de esperar.
             connect-timeout: 2000
@@ -45,10 +49,6 @@ server:
   shutdown: graceful
 
 management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info
   endpoint:
     health:
       # /actuator/health/liveness e /actuator/health/readiness. O gateway não tem dependências

@@ -28,16 +28,7 @@ server:
   port: ${SERVER_PORT:5003}
   shutdown: graceful
 
-logging:
-  pattern:
-    # Os identificadores do evento em cada linha de log do processamento (MDC do listener).
-    level: "%5p [%X{correlationId:-}] [%X{eventId:-}]"
-
 management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info
   endpoint:
     health:
       # /actuator/health/liveness e /actuator/health/readiness

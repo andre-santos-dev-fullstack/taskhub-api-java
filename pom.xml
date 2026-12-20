@@ -6,7 +6,9 @@
 
     <!--
         Parent do reactor: só versões e plugins. Cada serviço é um módulo independente, com o próprio
-        jar, Dockerfile e imagem; nenhum depende de outro, exceto Order e Notification de "contracts".
+        jar, Dockerfile e imagem; nenhum depende de outro serviço. Os módulos compartilhados não têm
+        regra de negócio: "contracts" (eventos, usado por Order e Notification) e "observability"
+        (telemetria comum, usado pelos quatro).
     -->
     <parent>
         <groupId>org.springframework.boot</groupId>
@@ -30,6 +32,7 @@
 
     <modules>
         <module>contracts</module>
+        <module>observability</module>
         <module>catalog-service</module>
         <module>order-service</module>
         <module>notification-service</module>
@@ -42,6 +45,10 @@
         <spring-cloud.version>2025.0.3</spring-cloud.version>
         <springdoc.version>2.10.2</springdoc.version>
         <resilience4j.version>2.4.0</resilience4j.version>
+        <!-- Appender de logs do OpenTelemetry na linha que usa o SDK 1.49.0, o mesmo do Spring Boot 3.5.16. -->
+        <opentelemetry-logback-appender.version>2.15.0-alpha</opentelemetry-logback-appender.version>
+        <!-- Spans e métricas JDBC (Micrometer Observation); a 1.5.x é a do Spring Boot 3.5. -->
+        <datasource-micrometer.version>1.5.1</datasource-micrometer.version>
         <!-- Base do argLine do surefire; plugins como o JaCoCo acrescentam a ela. -->
         <argLine></argLine>
     </properties>
@@ -71,6 +78,21 @@
                 <groupId>com.microcommerce</groupId>
                 <artifactId>contracts</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.microcommerce</groupId>
+                <artifactId>observability</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry.instrumentation</groupId>
+                <artifactId>opentelemetry-logback-appender-1.0</artifactId>
+                <version>${opentelemetry-logback-appender.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>net.ttddyy.observation</groupId>
+                <artifactId>datasource-micrometer-spring-boot</artifactId>
+                <version>${datasource-micrometer.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

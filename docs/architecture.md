@@ -73,7 +73,9 @@ Um módulo Maven por serviço, com pacotes por camada e dependências apontando 
 | `presentation` | Controllers REST, tratamento de exceções, health checks em texto |
 
 O módulo `contracts` contém só o record `OrderCreated`, sem dependências; só Order e Notification o
-referenciam.
+referenciam. O módulo `observability` reúne a telemetria comum aos quatro serviços (dependências,
+padrões de configuração, formato JSON dos logs, filtros de traces e métricas), como o
+`BuildingBlocks/Observability` da versão .NET; ver [observability.md](observability.md).
 
 ## Decisões
 

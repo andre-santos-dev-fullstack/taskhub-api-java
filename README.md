@@ -19,12 +19,14 @@ Desligar uma e ligar a outra mantém os dados.
 | 3 | Order Service | Concluída |
 | 4 | RabbitMQ e Notification Service | Concluída |
 | 5 | API Gateway | Concluída |
-| 6–7 | Instrumentação e stack de observabilidade | Próxima |
+| 6 | Instrumentação: traces, métricas e logs | Concluída |
+| 7 | Stack de observabilidade (Collector, Prometheus, Loki, Tempo, Grafana) | Próxima |
 | 8–9 | Resiliência, testes finais e documentação | — |
 
 Os quatro serviços estão completos e equivalentes aos da versão .NET: o front do MicroCommerce funciona
 com esta implementação, nos mesmos bancos, sem nenhuma alteração. O pedido gera o evento `OrderCreated`,
-que chega ao Notification pelo RabbitMQ. Falta a observabilidade (Etapas 6 e 7).
+que chega ao Notification pelo RabbitMQ. Os serviços já produzem traces, métricas e logs (um pedido é
+um único trace, do gateway ao e-mail); a stack que os armazena e exibe chega na Etapa 7.
 
 ## Arquitetura
 
@@ -61,6 +63,7 @@ Detalhes e decisões em [docs/architecture.md](docs/architecture.md); banco e co
 | Mensageria | RabbitMQ 4.1, Spring AMQP |
 | HTTP entre serviços | `RestClient` + Resilience4j (retry e circuit breaker) |
 | Gateway | Spring Cloud Gateway |
+| Observabilidade | Micrometer, Micrometer Tracing + OpenTelemetry (OTLP), Prometheus, Logback JSON |
 | Build | Maven (multi-módulo) |
 | Testes | JUnit 5, Mockito, Testcontainers |
 | Infraestrutura | Docker, Docker Compose |
@@ -87,7 +90,9 @@ Cada serviço expõe `/actuator/health/liveness` e `/actuator/health/readiness`,
 `/health/ready` e `/health/live` em texto puro, no formato que o front lê. O gateway roteia
 `/api/products/**` e `/api/orders/**`, preserva o Host, garante o `X-Correlation-Id` e centraliza o CORS. Rotas e contratos em [docs/api-endpoints.md](docs/api-endpoints.md); outbox, filas, retry e
 DLQ em [docs/messaging.md](docs/messaging.md); comportamento em cada cenário de falha em
-[docs/resilience.md](docs/resilience.md).
+[docs/resilience.md](docs/resilience.md). Cada serviço expõe métricas em `/actuator/prometheus` e escreve
+logs JSON com `trace_id`, `span_id` e `correlation_id` (`docker compose logs`); detalhes em
+[docs/observability.md](docs/observability.md).
 
 ```bash
 docker compose ps          # estado e saúde dos containers
@@ -119,6 +124,7 @@ cobre, incluindo a prova de compatibilidade de banco com o .NET, está em [docs/
 ```text
 microservices-microcommerce-java/
 ├── contracts/               # contratos de eventos (OrderCreated)
+├── observability/           # telemetria comum: traces, métricas, logs JSON
 ├── catalog-service/         # domain · application · infrastructure · presentation
 ├── order-service/
 ├── notification-service/

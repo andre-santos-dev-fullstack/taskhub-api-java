@@ -63,16 +63,7 @@ springdoc:
     # Mesmo endereço do Swagger da versão .NET.
     path: /swagger
 
-logging:
-  pattern:
-    # O CorrelationId da requisição em cada linha de log (MDC preenchido pelo CorrelationIdFilter).
-    level: "%5p [%X{correlationId:-}]"
-
 management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info
   endpoint:
     health:
       # /actuator/health/liveness e /actuator/health/readiness

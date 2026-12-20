@@ -20,6 +20,8 @@ import com.microcommerce.order.application.catalog.CatalogUnavailableException;
 import com.microcommerce.order.domain.DomainException;
 import com.microcommerce.order.domain.Order;
 import com.microcommerce.order.domain.OrderRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -31,6 +33,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -55,6 +58,14 @@ class OrderServiceTest {
 
     @Mock
     private TransactionTemplate transaction;
+
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+
+    @Spy
+    private OrderMetrics metrics = new OrderMetrics(meters);
+
+    @Spy
+    private ObservationRegistry observations = ObservationRegistry.create();
 
     @InjectMocks
     private OrderService service;
@@ -111,6 +122,9 @@ class OrderServiceTest {
             assertThat(created.correlationId()).isEqualTo(CORRELATION_ID);
             assertThat(created.version()).isEqualTo(1);
         });
+
+        assertThat(meters.get("microcommerce.orders.placed").counter().count()).isEqualTo(1);
+        assertThat(meters.get("microcommerce.orders.amount").summary().totalAmount()).isEqualTo(699.80);
     }
 
     @Test
@@ -144,6 +158,9 @@ class OrderServiceTest {
                 });
 
         verifyNoInteractions(repository, outbox, transaction);
+        assertThat(meters.get("microcommerce.orders.rejected").tag("reason", "product_not_found").counter().count()).isEqualTo(1);
+        assertThat(meters.get("microcommerce.orders.rejected").tag("reason", "insufficient_stock").counter().count()).isEqualTo(1);
+        assertThat(meters.get("microcommerce.orders.placed").counter().count()).isZero();
     }
 
     @Test
@@ -155,6 +172,7 @@ class OrderServiceTest {
                 .isInstanceOf(CatalogUnavailableException.class);
 
         verifyNoInteractions(repository, outbox);
+        assertThat(meters.get("microcommerce.orders.rejected").tag("reason", "catalog_unavailable").counter().count()).isEqualTo(1);
     }
 
     @Test

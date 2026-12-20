@@ -28,15 +28,18 @@ public class ProductService {
     private static final Logger log = LoggerFactory.getLogger(ProductService.class);
 
     private final ProductRepository repository;
+    private final CatalogMetrics metrics;
 
-    public ProductService(ProductRepository repository) {
+    public ProductService(ProductRepository repository, CatalogMetrics metrics) {
         this.repository = repository;
+        this.metrics = metrics;
     }
 
     @Transactional
     public ProductResponse create(CreateProductRequest request) {
         var product = Product.create(request.name(), request.description(), request.price(), request.stockQuantity());
         repository.add(product);
+        metrics.productCreated();
 
         log.info("Produto {} cadastrado: {}", product.getId(), product.getName());
         return ProductResponse.from(product);

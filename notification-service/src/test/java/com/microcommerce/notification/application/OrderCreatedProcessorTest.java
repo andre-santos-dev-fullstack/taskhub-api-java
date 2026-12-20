@@ -11,6 +11,8 @@ import static org.mockito.Mockito.when;
 import com.microcommerce.contracts.orders.OrderCreated;
 import com.microcommerce.notification.application.EmailSender.EmailMessage;
 import com.microcommerce.notification.domain.NotificationRecord;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
@@ -21,6 +23,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -39,6 +42,14 @@ class OrderCreatedProcessorTest {
 
     @Mock
     private EmailSender emailSender;
+
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+
+    @Spy
+    private NotificationMetrics metrics = new NotificationMetrics(meters);
+
+    @Spy
+    private ObservationRegistry observations = ObservationRegistry.create();
 
     @InjectMocks
     private OrderCreatedProcessor processor;
@@ -65,6 +76,9 @@ class OrderCreatedProcessorTest {
         assertThat(record.getValue().totalAmount()).isEqualByComparingTo("1234.56");
         assertThat(record.getValue().correlationId()).isEqualTo(EVENT.correlationId());
         assertThat(record.getValue().sentAt()).isNotNull();
+        assertThat(meters.get("microcommerce.notifications.sent").counter().count()).isEqualTo(1);
+        assertThat(meters.get("microcommerce.notifications.processing").tag("outcome", "sent").timer().count()).isEqualTo(1);
+        assertThat(meters.get("microcommerce.events.consumed").counter().count()).isEqualTo(1);
     }
 
     @Test
@@ -74,6 +88,7 @@ class OrderCreatedProcessorTest {
         processor.process(EVENT, 2);
 
         verify(emailSender, never()).send(any());
+        assertThat(meters.get("microcommerce.notifications.duplicates_ignored").counter().count()).isEqualTo(1);
         verify(store, never()).markAsSent(any());
     }
 
@@ -86,6 +101,7 @@ class OrderCreatedProcessorTest {
 
         verify(store).releaseProcessing(EVENT.eventId());
         verify(store, never()).markAsSent(any());
+        assertThat(meters.get("microcommerce.notifications.failed").counter().count()).isEqualTo(1);
     }
 
     @ParameterizedTest

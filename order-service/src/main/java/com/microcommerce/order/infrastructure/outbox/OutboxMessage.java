@@ -29,14 +29,19 @@ public class OutboxMessage {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    /** W3C traceparent da requisição que gravou o evento; nulo sem trace ativo. */
+    @Column(name = "trace_parent", length = 55)
+    private String traceParent;
+
     /** Usado pelo Hibernate. */
     protected OutboxMessage() {
     }
 
-    OutboxMessage(String eventType, String payload) {
+    OutboxMessage(String eventType, String payload, String traceParent) {
         this.id = UUID.randomUUID();
         this.eventType = eventType;
         this.payload = payload;
+        this.traceParent = traceParent;
         this.createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
     }
 
@@ -54,5 +59,9 @@ public class OutboxMessage {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public String getTraceParent() {
+        return traceParent;
     }
 }

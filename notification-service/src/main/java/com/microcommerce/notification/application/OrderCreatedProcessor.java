@@ -3,9 +3,12 @@ package com.microcommerce.notification.application;
 import com.microcommerce.contracts.orders.OrderCreated;
 import com.microcommerce.notification.application.EmailSender.EmailMessage;
 import com.microcommerce.notification.domain.NotificationRecord;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -21,6 +24,9 @@ import org.springframework.stereotype.Service;
  * <p>Idempotente: a entrega do broker é pelo menos uma vez, e o mesmo {@code eventId} entregue mais de
  * uma vez gera um único e-mail. Numa falha, a reserva do evento é liberada e a exceção segue para a
  * política de retry do listener.
+ *
+ * <p>Span próprio {@code notification.process}: o consumo da mensagem já é rastreado pelo Spring AMQP
+ * (e continua o trace do pedido); este span fica dentro dele e isola o trabalho do serviço.
  */
 @Service
 public class OrderCreatedProcessor {
@@ -32,17 +38,35 @@ public class OrderCreatedProcessor {
 
     private final NotificationStore store;
     private final EmailSender emailSender;
+    private final NotificationMetrics metrics;
+    private final ObservationRegistry observations;
 
-    public OrderCreatedProcessor(NotificationStore store, EmailSender emailSender) {
+    public OrderCreatedProcessor(NotificationStore store, EmailSender emailSender, NotificationMetrics metrics,
+            ObservationRegistry observations) {
         this.store = store;
         this.emailSender = emailSender;
+        this.metrics = metrics;
+        this.observations = observations;
     }
 
-    /** @param attempt tentativa atual (1 na primeira entrega), só para os logs */
+    /** @param attempt tentativa atual (1 na primeira entrega), para os logs e o span */
     public void process(OrderCreated event, int attempt) {
+        Observation.createNotStarted("notification.process", observations)
+                .contextualName("notification.process")
+                .highCardinalityKeyValue("messaging.message.id", String.valueOf(event.eventId()))
+                .highCardinalityKeyValue("order.id", String.valueOf(event.orderId()))
+                .highCardinalityKeyValue("correlation.id", String.valueOf(event.correlationId()))
+                .highCardinalityKeyValue("notification.attempt", String.valueOf(attempt))
+                .observe(() -> handle(event, attempt));
+    }
+
+    private void handle(OrderCreated event, int attempt) {
+        var startedAt = System.nanoTime();
+        metrics.eventConsumed();
         log.info("OrderCreated v{} recebido (tentativa {})", event.version(), attempt);
 
         if (!store.tryBeginProcessing(event.eventId())) {
+            metrics.duplicateIgnored();
             log.info("Evento {} já processado; ignorado para não duplicar a notificação", event.eventId());
             return;
         }
@@ -55,9 +79,11 @@ public class OrderCreatedProcessor {
                     event.eventId(), event.orderId(), email.to(), email.subject(),
                     event.totalAmount(), event.correlationId(), Instant.now().truncatedTo(ChronoUnit.MICROS)));
 
+            metrics.notificationSent(Duration.ofNanos(System.nanoTime() - startedAt));
             log.info("Notificação do pedido {} concluída", event.orderId());
         } catch (RuntimeException e) {
             store.releaseProcessing(event.eventId());
+            metrics.notificationFailed(Duration.ofNanos(System.nanoTime() - startedAt));
             log.warn("Falha ao notificar o pedido {} (tentativa {})", event.orderId(), attempt, e);
             throw e;
         }

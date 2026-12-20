@@ -34,10 +34,6 @@ springdoc:
     path: /swagger
 
 management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info
   endpoint:
     health:
       # /actuator/health/liveness e /actuator/health/readiness

@@ -54,6 +54,19 @@ reais (as mesmas versões do Compose). O `scripts/mvn.sh` monta o socket do Dock
 | `infrastructure.messaging.OrderCreatedConsumptionIntegrationTest` | Integração (RabbitMQ) | Consumo real até `GET /api/notifications`, mesmo evento duas vezes = um e-mail, **falha no processamento**: 4 tentativas e DLQ, mensagem malformada na DLQ |
 | `HealthProbesTest` | Integração (RabbitMQ) | `/actuator/health/*` e `/health*` em texto puro |
 
+### Observabilidade
+
+| Classe | Tipo | O que garante |
+|---|---|---|
+| `observability` · `JsonLogFormatterTest` | Unitário | Campos do log JSON em snake_case, campos ausentes omitidos, exceções, identificadores do evento |
+| `OutboxRelayIntegrationTest.publishedMessageContinuesTheTraceThatCreatedTheOrder` (Order) | Integração (PostgreSQL + RabbitMQ) | O `traceparent` da requisição é gravado no outbox e a mensagem publicada continua o mesmo trace |
+| `OrderCreatedConsumptionIntegrationTest.processingContinuesTheTraceFromTheMessage` (Notification) | Integração (RabbitMQ) | O processamento roda no trace do `traceparent` da mensagem |
+| `HealthProbesTest.prometheusExposesMetricsWithoutHealthRequests` (Catalog, Order, Notification) | Integração | `/actuator/prometheus` com a métrica de negócio e sem as requisições de health check |
+| `OrderServiceTest`, `ProductServiceTest`, `OrderCreatedProcessorTest` | Unitário | Métricas de negócio: pedidos, recusas por motivo, valor, notificações, duplicatas, falhas |
+
+Nos testes `@SpringBootTest`, o Spring Boot desliga a exportação de métricas e o tracing por padrão; os
+testes acima usam `@AutoConfigureObservability`.
+
 ### API Gateway
 
 | Classe | Tipo | O que garante |

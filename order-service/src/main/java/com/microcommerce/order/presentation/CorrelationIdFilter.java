@@ -1,6 +1,7 @@
 package com.microcommerce.order.presentation;
 
 import com.microcommerce.order.application.CorrelationContext;
+import io.micrometer.common.KeyValue;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.filter.ServerHttpObservationFilter;
 
 /**
  * Lê o header {@code X-Correlation-Id} (ou gera um novo, se faltar ou não for UUID), devolve-o na
@@ -21,7 +23,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * {@link CorrelationContext} da aplicação: o valor da requisição atual vai no evento publicado.
  */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE)
+// Logo depois do ServerHttpObservationFilter do Spring (HIGHEST_PRECEDENCE + 1): o span da requisição
+// já existe aqui, e o MDC já tem trace_id e span_id.
+@Order(Ordered.HIGHEST_PRECEDENCE + 2)
 class CorrelationIdFilter extends OncePerRequestFilter implements CorrelationContext {
 
     static final String HEADER_NAME = "X-Correlation-Id";
@@ -36,6 +40,9 @@ class CorrelationIdFilter extends OncePerRequestFilter implements CorrelationCon
         request.setAttribute(ATTRIBUTE, correlationId);
         response.setHeader(HEADER_NAME, correlationId.toString());
         MDC.put(MDC_KEY, correlationId.toString());
+        // Liga o CorrelationId ao trace: no Tempo, ele vira um atributo pesquisável do span da requisição.
+        ServerHttpObservationFilter.findObservationContext(request).ifPresent(context ->
+                context.addHighCardinalityKeyValue(KeyValue.of("correlation.id", correlationId.toString())));
         try {
             chain.doFilter(request, response);
         } finally {
