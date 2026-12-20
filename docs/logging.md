@@ -9,7 +9,7 @@ SLF4J + Logback, com dois destinos para cada log:
 
 ## Formato JSON
 
-Log real do Notification, ao processar o evento de um pedido (validação da Etapa 6):
+Log real do Notification, ao processar o evento de um pedido:
 
 ```json
 {"timestamp":"2026-12-20T05:20:04.326488671Z","level":"INFO","service_name":"notification-service",

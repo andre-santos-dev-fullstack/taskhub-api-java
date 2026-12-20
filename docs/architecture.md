@@ -45,6 +45,68 @@ flowchart LR
 | **Order Service** | Cria, consulta e cancela pedidos. Valida produtos, preços e estoque no Catalog via HTTP e publica `OrderCreated`. | `microcommerce_order` |
 | **Notification Service** | Consome `OrderCreated` de forma idempotente, simula o envio de e-mail e registra a notificação. | Sem banco nesta versão |
 
+Cada serviço em detalhe: [services.md](services.md).
+
+## Comunicação síncrona: criação de pedido
+
+```mermaid
+sequenceDiagram
+    participant C as Cliente
+    participant G as API Gateway
+    participant O as Order Service
+    participant K as Catalog Service
+    participant DB as microcommerce_order
+
+    C->>G: POST /api/orders
+    G->>O: encaminha (+ X-Correlation-Id, traceparent, Host)
+    loop para cada produto do pedido
+        O->>K: GET /api/products/{id}
+        K-->>O: 200 (nome, preço) ou 404
+        O->>K: GET /api/products/{id}/availability?quantity=n
+        K-->>O: 200 (isAvailable)
+    end
+    alt todos os itens válidos
+        O->>DB: grava pedido + OrderCreated no outbox (uma transação)
+        O-->>C: 201 Created (Location pública)
+    else produto inexistente ou estoque insuficiente
+        O-->>C: 422 com todos os motivos
+    else Catalog fora do ar, lento ou com o circuito aberto
+        O-->>C: 503
+    end
+```
+
+As chamadas ao Catalog têm timeout por tentativa, retry só em falhas transitórias e circuit breaker
+([resilience.md](resilience.md)), e acontecem fora da transação do banco.
+
+## Comunicação assíncrona: notificação
+
+```mermaid
+sequenceDiagram
+    participant DB as microcommerce_order
+    participant R as OutboxRelay (Order)
+    participant MQ as RabbitMQ
+    participant N as Notification Service
+
+    loop a cada 1 s
+        R->>DB: eventos pendentes (FOR UPDATE SKIP LOCKED)
+        R->>MQ: publica OrderCreated (microcommerce.orders / order.created)
+        MQ-->>R: confirmação e roteamento
+        R->>DB: apaga o evento
+    end
+    MQ->>N: notification.order-created
+    alt eventId já processado
+        N->>N: ignora (idempotência)
+    else primeira entrega
+        N->>N: simula o e-mail e registra a notificação
+    else falha
+        N->>N: 3 novas tentativas (500 ms, 1 s, 2 s)
+        N-->>MQ: rejeita: a mensagem vai para a DLQ
+    end
+```
+
+Detalhes da topologia, do contrato e das garantias em [messaging.md](messaging.md); o fluxo de
+observabilidade em [observability.md](observability.md).
+
 ## Substituto direto do projeto .NET
 
 As duas implementações são intercambiáveis: desligar a .NET e ligar a Java (ou o contrário) mantém os

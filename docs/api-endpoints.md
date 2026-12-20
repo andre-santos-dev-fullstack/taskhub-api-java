@@ -133,8 +133,10 @@ o registro é em memória e se perde num restart, como na versão .NET.
 | Catalog indisponível, ao criar pedido | 503 | `title: "Catálogo indisponível."` |
 | Erro inesperado | 500 | sem detalhes internos |
 
-O `type` aponta para a seção da RFC 9110 de cada status, como no ASP.NET. Diferença conhecida: o
-Spring inclui `instance` (o caminho da requisição), campo opcional da RFC que o front ignora.
+O `type` aponta para a seção da RFC 9110 de cada status, como no ASP.NET, e `traceId` traz o trace da
+requisição no formato W3C (`00-<trace>-<span>-01`): com ele, o erro recebido pelo cliente é encontrado
+no Tempo. Diferença conhecida: o Spring inclui `instance` (o caminho da requisição), campo opcional da
+RFC que o front ignora.
 
 ## Health checks
 

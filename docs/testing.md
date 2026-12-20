@@ -19,7 +19,7 @@ scripts/mvn.sh -pl catalog-service -am verify
 Os testes de integração usam **Testcontainers** e precisam de Docker: sobem PostgreSQL 17 e RabbitMQ 4.1
 reais (as mesmas versões do Compose). O `scripts/mvn.sh` monta o socket do Docker no container do build para isso.
 
-Total: **147 testes** em 5 módulos (observability 3, Catalog 46, Order 52, Notification 26, Gateway 20).
+Total: **151 testes** em 5 módulos (observability 3, Catalog 48, Order 54, Notification 26, Gateway 20).
 
 ## Cenários de ponta a ponta no ambiente completo
 
@@ -79,6 +79,7 @@ O script cria dados de teste e para containers: rode-o num ambiente de teste.
 | `OrderCreatedConsumptionIntegrationTest.processingContinuesTheTraceFromTheMessage` (Notification) | Integração (RabbitMQ) | O processamento roda no trace do `traceparent` da mensagem |
 | `HealthProbesTest.prometheusExposesMetricsWithoutHealthRequests` (Catalog, Order, Notification) | Integração | `/actuator/prometheus` com a métrica de negócio e sem as requisições de health check |
 | `OrderServiceTest`, `ProductServiceTest`, `OrderCreatedProcessorTest` | Unitário | Métricas de negócio: pedidos, recusas por motivo, valor, notificações, duplicatas, falhas |
+| `ProblemDetailTraceIdTest` (Catalog, Order) | Integração | Erros (404, 400) com o `traceId` W3C, como os ProblemDetails do ASP.NET |
 
 Nos testes `@SpringBootTest`, o Spring Boot desliga a exportação de métricas e o tracing por padrão; os
 testes acima usam `@AutoConfigureObservability`.

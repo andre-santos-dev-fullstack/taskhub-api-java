@@ -5,7 +5,7 @@ exportação OTLP. Um pedido gera **um único trace**, do gateway ao e-mail simu
 
 ## O trace de um pedido
 
-Trace real de um `POST /api/orders`, como o Collector o recebeu (validação da Etapa 6):
+Trace real de um `POST /api/orders`, como o Collector o recebeu:
 
 ```text
 api-gateway            http post                                   server

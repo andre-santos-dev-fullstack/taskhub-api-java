@@ -67,7 +67,7 @@ quem insiste é o publicador do outbox, que só repete a entrega do evento, nunc
 
 `scripts/resilience-scenarios.sh` executa os cenários contra o Docker Compose (parando, congelando e
 religando containers de verdade) e confere cada resultado nas respostas HTTP, nos health checks, nas
-métricas, nos traces do Tempo e nos logs do Loki. Resultado da execução da Etapa 8: **35 verificações,
+métricas, nos traces do Tempo e nos logs do Loki. Resultado da última execução: **35 verificações,
 todas passaram**.
 
 | # | Cenário | Como é provocado | Resultado observado |

@@ -121,13 +121,16 @@ execução local sem o Collector não tentam enviar.
 
 ## Validação
 
-- **Instrumentação** (Etapa 6), com um Collector real numa pilha isolada: um pedido criado pelo gateway
-  gerou um trace com 18 spans nos 4 serviços; os logs dele saíram com o mesmo `trace_id`; nenhuma
-  consulta de polling ou de inicialização virou trace próprio.
-- **Stack** (Etapa 7), no Compose: os 11 alvos do Prometheus no ar; métricas dos spans e grafo de
-  serviços (`user → api-gateway → order-service → catalog-service`, mais os bancos); exemplars com
-  `trace_id`; logs dos 4 serviços no Loki com `trace_id` e `correlationId`; busca de traces no Tempo;
-  datasources saudáveis e os 4 dashboards com dados.
+- **Instrumentação**, com um Collector real numa pilha isolada: um pedido criado pelo gateway gerou um
+  trace com 18 spans nos 4 serviços; os logs dele saíram com o mesmo `trace_id`; nenhuma consulta de
+  polling ou de inicialização virou trace próprio.
+- **Stack**, no Compose: os 11 alvos do Prometheus no ar; métricas dos spans e grafo de serviços
+  (`user → api-gateway → order-service → catalog-service`, mais os bancos); exemplars com `trace_id`;
+  logs dos 4 serviços no Loki com `trace_id` e `correlationId`; busca de traces no Tempo pelo
+  `correlation.id`; datasources saudáveis e os 4 dashboards com dados.
+- **Cenários de falha**: `scripts/resilience-scenarios.sh` confere, no ambiente completo, o trace de um
+  pedido no Tempo (4 serviços), os logs dele no Loki e as métricas de cada falha
+  ([resilience.md](resilience.md#validação-no-ambiente-completo)).
 
 ## Solução de problemas
 

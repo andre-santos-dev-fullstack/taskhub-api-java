@@ -10,24 +10,21 @@ Desligar uma e ligar a outra mantém os dados.
 
 > Projeto educacional, feito para estudar e demonstrar conceitos em entrevistas técnicas.
 
-## Andamento
+## Objetivo
 
-| Etapa | Conteúdo | Estado |
-|---|---|---|
-| 1 | Estrutura Maven, quatro serviços, Docker Compose com PostgreSQL e RabbitMQ | Concluída |
-| 2 | Catalog Service | Concluída |
-| 3 | Order Service | Concluída |
-| 4 | RabbitMQ e Notification Service | Concluída |
-| 5 | API Gateway | Concluída |
-| 6 | Instrumentação: traces, métricas e logs | Concluída |
-| 7 | Stack de observabilidade (Collector, Prometheus, Loki, Tempo, Grafana) | Concluída |
-| 8 | Cenários de falha, testes finais e execução completa no Compose | Concluída |
-| 9 | Documentação final | Próxima |
+Mostrar, num escopo pequeno e executável localmente:
 
-Os quatro serviços estão completos e equivalentes aos da versão .NET: o front do MicroCommerce funciona
-com esta implementação, nos mesmos bancos, sem nenhuma alteração. O pedido gera o evento `OrderCreated`,
-que chega ao Notification pelo RabbitMQ, e cada pedido é um único trace, do gateway ao e-mail, visível
-no Grafana junto com os logs e as métricas.
+- Decomposição em serviços com responsabilidades e bancos próprios (*database per service*).
+- Comunicação síncrona (HTTP com timeout, retry e circuit breaker) e assíncrona (eventos no RabbitMQ).
+- Publicação confiável de eventos com **Transactional Outbox** e consumo **idempotente**, com retry e DLQ.
+- API Gateway como ponto único de entrada, sem regra de negócio.
+- **Observabilidade completa**: um pedido é um único trace distribuído, do gateway ao e-mail, ligado aos
+  logs e às métricas no Grafana.
+- Testes automatizados (unitários e de integração com Testcontainers) e cenários de falha conferidos no
+  ambiente completo.
+
+Esta implementação substitui a versão .NET sem migração: o mesmo banco, os mesmos contratos de API e o
+mesmo front, nos dois sentidos.
 
 ## Arquitetura
 
@@ -146,7 +143,7 @@ Sem JDK, só com Docker: o script roda o mesmo build num container Maven.
 scripts/mvn.sh verify
 ```
 
-São 147 testes: unitários (JUnit 5, Mockito) e de integração com Testcontainers (PostgreSQL e RabbitMQ
+São 151 testes: unitários (JUnit 5, Mockito) e de integração com Testcontainers (PostgreSQL e RabbitMQ
 reais), que precisam de Docker. O que cada um cobre, incluindo a prova de compatibilidade de banco com
 o .NET, está em [docs/testing.md](docs/testing.md).
 
@@ -158,6 +155,33 @@ Ele cria dados de teste: rode num ambiente de teste.
 ```bash
 scripts/resilience-scenarios.sh
 ```
+
+## Limitações conhecidas
+
+Escolhas deliberadas para manter o escopo pequeno, as mesmas da versão .NET:
+
+- **Sem reserva de estoque.** O Order consulta a disponibilidade, mas não baixa o estoque: dois pedidos
+  simultâneos podem usar a mesma unidade. Resolver exige reserva com compensação (Saga).
+- **Idempotência em memória** no Notification: vale por instância e se perde num restart. Com réplicas,
+  precisaria de um armazenamento compartilhado.
+- Fora do escopo por definição: autenticação, Kubernetes, Redis, Saga, Event Sourcing, frontend e
+  pagamentos reais.
+
+## Documentação
+
+| Documento | Conteúdo |
+|---|---|
+| [docs/demo.md](docs/demo.md) | **Roteiro de demonstração**: pedido de ponta a ponta, recusa, broker e Catalog fora do ar, DLQ, troca com a versão .NET |
+| [docs/architecture.md](docs/architecture.md) | Visão geral, comunicação síncrona e assíncrona, compatibilidade com o .NET, decisões |
+| [docs/services.md](docs/services.md) | Cada serviço: responsabilidades, dependências, classes principais |
+| [docs/api-endpoints.md](docs/api-endpoints.md) | Rotas, contratos, erros e health checks |
+| [docs/database.md](docs/database.md) | Schema, migrations e a convivência do Flyway com o EF Core |
+| [docs/messaging.md](docs/messaging.md) | Topologia, contrato `OrderCreated`, outbox, idempotência, retry e DLQ |
+| [docs/resilience.md](docs/resilience.md) | Comportamento em cada cenário de falha e a validação no ambiente completo |
+| [docs/observability.md](docs/observability.md) | Stack, correlação entre os pilares, dashboards |
+| [docs/tracing.md](docs/tracing.md) · [docs/metrics.md](docs/metrics.md) · [docs/logging.md](docs/logging.md) | Cada pilar em detalhe |
+| [docs/testing.md](docs/testing.md) | Como executar e o que cada teste cobre |
+| [docs/docker.md](docs/docker.md) | Containers, portas, redes, volumes e imagens |
 
 ## Estrutura
 
@@ -179,6 +203,7 @@ microservices-microcommerce-java/
 │       └── grafana/               # datasources, correlações e os 4 dashboards
 ├── docs/
 ├── scripts/                       # mvn.sh (build num container Maven), resilience-scenarios.sh
+├── .github/workflows/ci.yml       # build, testes e imagens a cada push
 ├── docker-compose.yml
 ├── .env.example
 └── pom.xml                        # parent: versões e plugins
