@@ -50,11 +50,10 @@ datasources:
         spanEndTimeShift: 5m
         filterByTraceID: true
         filterBySpanID: false
+        # Todos os logs do trace, de qualquer serviço: o span raiz costuma ser o do gateway, que não
+        # registra log nas requisições; filtrar pelo serviço dele deixaria a busca vazia.
         customQuery: true
-        query: '{$${__tags}} | trace_id="$${__trace.traceId}"'
-        tags:
-          - key: service.name
-            value: service_name
+        query: '{service_name=~"api-gateway|catalog-service|order-service|notification-service"} | trace_id="$${__trace.traceId}"'
       tracesToMetrics:
         datasourceUid: prometheus
         spanStartTimeShift: -5m

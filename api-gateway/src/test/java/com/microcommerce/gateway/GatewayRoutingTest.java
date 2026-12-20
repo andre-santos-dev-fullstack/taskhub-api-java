@@ -162,6 +162,23 @@ class GatewayRoutingTest {
                 .expectHeader().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN);
     }
 
+    /**
+     * Como o ASP.NET: a requisição de origem não liberada chega ao serviço, só sem headers CORS (quem
+     * bloqueia é o navegador). É o caso do front atrás do proxy do Vite, que repassa o Origin.
+     */
+    @Test
+    void requestFromUnknownOriginIsForwardedWithoutCorsHeaders() {
+        var path = "/api/orders/" + UUID.randomUUID() + "/cancel";
+
+        http.post().uri(path).header(HttpHeaders.ORIGIN, "http://localhost:5174")
+                .contentType(MediaType.APPLICATION_JSON).bodyValue("{}")
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN);
+
+        assertThat(ORDER.single(path).method()).isEqualTo("POST");
+    }
+
     @Test
     void simpleRequestFromAllowedOriginExposesCorrelationAndLocation() {
         http.get().uri("/api/products").header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN).exchange()

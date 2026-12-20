@@ -19,7 +19,7 @@ scripts/mvn.sh -pl catalog-service -am verify
 Os testes de integração usam **Testcontainers** e precisam de Docker: sobem PostgreSQL 17 e RabbitMQ 4.1
 reais (as mesmas versões do Compose). O `scripts/mvn.sh` monta o socket do Docker no container do build para isso.
 
-Total: **151 testes** em 5 módulos (observability 3, Catalog 48, Order 54, Notification 26, Gateway 20).
+Total: **152 testes** em 5 módulos (observability 3, Catalog 48, Order 54, Notification 26, Gateway 21).
 
 ## Cenários de ponta a ponta no ambiente completo
 
@@ -88,7 +88,7 @@ testes acima usam `@AutoConfigureObservability`.
 
 | Classe | Tipo | O que garante |
 |---|---|---|
-| `GatewayRoutingTest` | Integração (gateway real, serviços falsos com o servidor HTTP do JDK) | Rotas com caminho, query, método e corpo preservados; Host do gateway; 404 sem encaminhar; correlation id gerado, repassado e sem duplicar; health sem encaminhar; CORS (preflight, origem desconhecida, headers expostos) |
+| `GatewayRoutingTest` | Integração (gateway real, serviços falsos com o servidor HTTP do JDK) | Rotas com caminho, query, método e corpo preservados; Host do gateway; 404 sem encaminhar; correlation id gerado, repassado e sem duplicar; health sem encaminhar; CORS (preflight, origem desconhecida, headers expostos, requisição de origem não liberada encaminhada sem headers CORS) |
 | `UpstreamUnavailableTest` | Integração (destino em porta fechada) | Serviço fora do ar: 502 com correlation id; gateway continua pronto |
 | `HealthProbesTest` | Integração | `/actuator/health/*` |
 

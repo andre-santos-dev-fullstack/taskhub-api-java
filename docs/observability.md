@@ -68,7 +68,7 @@ Prometheus. O grafo inclui os bancos como nós (`microcommerce_catalog`, `microc
 | De | Para | Como |
 |---|---|---|
 | Log no Loki | Trace no Tempo | Link "Ver trace" no `trace_id` do log (derived field sobre a structured metadata) |
-| Span no Tempo | Logs no Loki | "Logs for this span": `{service_name="..."} \| trace_id="..."` |
+| Trace ou span no Tempo | Logs no Loki | "Logs for this trace/span": todos os logs do trace, de qualquer serviço (`trace_id="..."`) |
 | Span no Tempo | Métricas no Prometheus | Taxa de chamadas e latência p95 da operação; mapa de serviços |
 | Gráfico de latência no Prometheus | Trace no Tempo | Exemplars: os pontos dos gráficos de p95/p99 levam o `trace_id` da requisição |
 
@@ -134,12 +134,18 @@ execução local sem o Collector não tentam enviar.
 
 ## Solução de problemas
 
-**Dashboards sem dados nos últimos minutos (ou "No data" logo depois de subir).** O relógio do WSL
-pode se adiantar em relação ao do Windows, comum depois de suspender a máquina. O Prometheus grava as
-amostras no horário do WSL, e o Grafana consulta até o "agora" do navegador: a diferença some do
-gráfico. Para conferir, compare `date -u` no WSL com o relógio do Windows. Para corrigir, sincronize
-o relógio do WSL (por exemplo, `sudo hwclock -s` dentro dele) ou reinicie o WSL (`wsl --shutdown`,
-que derruba todos os containers).
+**Dashboards sem dados nos últimos minutos (ou "No data" logo depois de subir).** O relógio da máquina
+onde roda o navegador e o dos containers estão diferentes. O Prometheus grava as amostras no horário
+dos containers, e o Grafana consulta até o "agora" do navegador: a diferença some do gráfico. Compare
+os dois com uma referência externa (por exemplo, o header `Date` de `curl -sI https://www.google.com`)
+e acerte o que estiver errado:
+
+- **Windows atrasado** (o caso encontrado neste projeto: `w32tm /query /status` mostrava
+  `Free-running System Clock`, sem sincronização): *Configurações → Hora e idioma → Data e hora →
+  Sincronizar agora*, ou `w32tm /resync` como administrador.
+- **WSL desajustado**: `sudo hwclock -s` dentro dele, ou `wsl --shutdown` (derruba todos os containers).
+
+Enquanto isso, estender o fim do intervalo do Grafana para o futuro (`now+10m`) mostra os dados.
 
 **Um serviço não aparece no Tempo ou no Loki.** Confira se `MANAGEMENT_OTLP_TRACING_ENDPOINT` e
 `MANAGEMENT_OTLP_LOGGING_ENDPOINT` estão definidos para ele e se o Collector está no ar (alvo

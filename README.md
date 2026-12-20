@@ -143,7 +143,7 @@ Sem JDK, só com Docker: o script roda o mesmo build num container Maven.
 scripts/mvn.sh verify
 ```
 
-São 151 testes: unitários (JUnit 5, Mockito) e de integração com Testcontainers (PostgreSQL e RabbitMQ
+São 152 testes: unitários (JUnit 5, Mockito) e de integração com Testcontainers (PostgreSQL e RabbitMQ
 reais), que precisam de Docker. O que cada um cobre, incluindo a prova de compatibilidade de banco com
 o .NET, está em [docs/testing.md](docs/testing.md).
 

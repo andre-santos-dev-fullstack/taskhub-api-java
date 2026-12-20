@@ -19,7 +19,7 @@ Ponto de entrada do front. Encaminha sem reescrever o caminho e sem regra de neg
 |---|---|
 | Host preservado | O serviço recebe o `Host` do gateway, e o `Location` dos 201 aponta para o endereço público |
 | `X-Correlation-Id` | Repassa o do cliente ou gera um; devolve na resposta, sem duplicar quando o serviço já o devolve |
-| CORS | Origens `http://localhost:3000` e `http://localhost:5173` (`CORS_ALLOWED_ORIGINS`); expõe `X-Correlation-Id` e `Location`; o preflight é respondido pelo próprio gateway |
+| CORS | Origens `http://localhost:3000` e `http://localhost:5173` (`CORS_ALLOWED_ORIGINS`); expõe `X-Correlation-Id` e `Location`; o preflight é respondido pelo próprio gateway. Como no ASP.NET, requisição de origem não liberada segue para o serviço, só sem os headers CORS (quem bloqueia é o navegador): o front atrás do proxy do Vite, em outra porta, continua funcionando |
 | Serviço fora do ar | 502 Bad Gateway |
 | Serviço sem resposta em 30 s | 504 Gateway Timeout |
 | `/health`, `/health/ready`, `/health/live` | `Healthy`: o gateway não tem dependências próprias e não encaminha essas rotas |
