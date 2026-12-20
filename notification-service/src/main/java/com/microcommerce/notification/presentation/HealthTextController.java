@@ -28,32 +28,33 @@ class HealthTextController {
         this.healthEndpoint = healthEndpoint;
     }
 
-    @GetMapping(path = "/health/live", produces = MediaType.TEXT_PLAIN_VALUE)
+    @GetMapping("/health/live")
     ResponseEntity<String> live() {
         return respond(healthEndpoint.healthForPath("liveness"), false);
     }
 
     /** Degraded conta como não pronto (503), como na versão .NET. */
-    @GetMapping(path = "/health/ready", produces = MediaType.TEXT_PLAIN_VALUE)
+    @GetMapping("/health/ready")
     ResponseEntity<String> ready() {
         return respond(healthEndpoint.healthForPath("readiness"), false);
     }
 
     /** Visão geral: Degraded responde 200. */
-    @GetMapping(path = "/health", produces = MediaType.TEXT_PLAIN_VALUE)
+    @GetMapping("/health")
     ResponseEntity<String> health() {
         return respond(healthEndpoint.health(), true);
     }
 
+    /** Content-Type fixo, sem negociar com o Accept: o front pede JSON e recebe texto, como no ASP.NET. */
     private static ResponseEntity<String> respond(HealthComponent health, boolean degradedIsOk) {
         var status = health == null ? Status.UNKNOWN : health.getStatus();
 
         if (Status.UP.equals(status)) {
-            return ResponseEntity.ok("Healthy");
+            return ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body("Healthy");
         }
         if (DEGRADED.equals(status.getCode())) {
-            return ResponseEntity.status(degradedIsOk ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE).body("Degraded");
+            return ResponseEntity.status(degradedIsOk ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE).contentType(MediaType.TEXT_PLAIN).body("Degraded");
         }
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body("Unhealthy");
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).contentType(MediaType.TEXT_PLAIN).body("Unhealthy");
     }
 }

@@ -5,6 +5,27 @@ UTC) e mesmos status. O front do MicroCommerce funciona com qualquer uma das dua
 
 Swagger de cada serviço em `/swagger` (ex.: http://localhost:5001/swagger).
 
+## API Gateway (porta 5000)
+
+Ponto de entrada do front. Encaminha sem reescrever o caminho e sem regra de negócio:
+
+| Caminho público | Destino |
+|---|---|
+| `/api/products` e `/api/products/**` | Catalog Service |
+| `/api/orders` e `/api/orders/**` | Order Service |
+| qualquer outro | 404, sem encaminhar (`/api/notifications` também: o front consulta o Notification direto) |
+
+| Comportamento | Detalhe |
+|---|---|
+| Host preservado | O serviço recebe o `Host` do gateway, e o `Location` dos 201 aponta para o endereço público |
+| `X-Correlation-Id` | Repassa o do cliente ou gera um; devolve na resposta, sem duplicar quando o serviço já o devolve |
+| CORS | Origens `http://localhost:3000` e `http://localhost:5173` (`CORS_ALLOWED_ORIGINS`); expõe `X-Correlation-Id` e `Location`; o preflight é respondido pelo próprio gateway |
+| Serviço fora do ar | 502 Bad Gateway |
+| Serviço sem resposta em 30 s | 504 Gateway Timeout |
+| `/health`, `/health/ready`, `/health/live` | `Healthy`: o gateway não tem dependências próprias e não encaminha essas rotas |
+
+Diferença conhecida: o preflight CORS responde 200 (no .NET, 204); o navegador aceita qualquer 2xx.
+
 ## Catalog Service (`/api/products`)
 
 | Método | Rota | Descrição | Respostas |
@@ -124,4 +145,5 @@ Spring inclui `instance` (o caminho da requisição), campo opcional da RFC que 
 | `/health` | `Healthy` ou `Degraded` (200); `Unhealthy` (503) | Todos os indicadores; no Order, inclui os eventos parados no outbox há mais de 30 s (Degraded) |
 | `/actuator/health/liveness` e `/actuator/health/readiness` | JSON do Actuator | Os mesmos grupos |
 
-O corpo em texto puro é o formato do ASP.NET, que o painel de integrações do front lê.
+O corpo em texto puro é o formato do ASP.NET, que o painel de integrações do front lê. Como no ASP.NET,
+a resposta é sempre texto, qualquer que seja o `Accept`: o front pede `application/json` também aqui.

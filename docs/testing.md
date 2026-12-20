@@ -54,6 +54,21 @@ reais (as mesmas versões do Compose). O `scripts/mvn.sh` monta o socket do Dock
 | `infrastructure.messaging.OrderCreatedConsumptionIntegrationTest` | Integração (RabbitMQ) | Consumo real até `GET /api/notifications`, mesmo evento duas vezes = um e-mail, **falha no processamento**: 4 tentativas e DLQ, mensagem malformada na DLQ |
 | `HealthProbesTest` | Integração (RabbitMQ) | `/actuator/health/*` e `/health*` em texto puro |
 
+### API Gateway
+
+| Classe | Tipo | O que garante |
+|---|---|---|
+| `GatewayRoutingTest` | Integração (gateway real, serviços falsos com o servidor HTTP do JDK) | Rotas com caminho, query, método e corpo preservados; Host do gateway; 404 sem encaminhar; correlation id gerado, repassado e sem duplicar; health sem encaminhar; CORS (preflight, origem desconhecida, headers expostos) |
+| `UpstreamUnavailableTest` | Integração (destino em porta fechada) | Serviço fora do ar: 502 com correlation id; gateway continua pronto |
+| `HealthProbesTest` | Integração | `/actuator/health/*` |
+
+## Compatibilidade com o front
+
+O front do MicroCommerce (Vue) foi usado contra a pilha Java, no banco compartilhado e sem nenhuma
+alteração nele: dashboard (contagens, totais, últimos pedidos, estoque baixo), painel de status dos
+serviços, lista e detalhe de pedido com o acompanhamento. Foi essa validação que mostrou que o front
+pede `Accept: application/json` também nos health checks; os `HealthProbesTest` mandam o mesmo header.
+
 ## Compatibilidade de banco com o .NET
 
 Em cada serviço com banco, `SchemaCompatibilityTest` usa como referência o DDL extraído com `pg_dump`

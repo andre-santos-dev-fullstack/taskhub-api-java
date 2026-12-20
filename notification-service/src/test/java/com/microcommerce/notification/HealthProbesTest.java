@@ -28,11 +28,11 @@ class HealthProbesTest {
         mvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk());
     }
 
-    /** Formato do ASP.NET, lido pelo painel de integrações do front. */
+    /** Formato do ASP.NET, lido pelo painel do front, que manda Accept de JSON mesmo aqui. */
     @ParameterizedTest
     @ValueSource(strings = {"/health", "/health/ready", "/health/live"})
     void textProbesAnswerHealthy(String path) throws Exception {
-        mvc.perform(get(path))
+        mvc.perform(get(path).accept(MediaType.APPLICATION_JSON, MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
                 .andExpect(content().string("Healthy"));

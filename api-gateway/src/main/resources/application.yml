@@ -2,6 +2,42 @@ spring:
   application:
     name: api-gateway
 
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            # Serviço fora do ar: falha rápido (502) em vez de esperar.
+            connect-timeout: 2000
+            # Resposta que não chega: 504.
+            response-timeout: 30s
+
+          # CORS centralizado: só o gateway é exposto ao navegador; os serviços não têm política própria.
+          globalcors:
+            cors-configurations:
+              "[/**]":
+                allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173}
+                allowed-methods: "*"
+                allowed-headers: "*"
+                exposed-headers: X-Correlation-Id,Location
+
+          # Mesmos caminhos públicos dos serviços, sem reescrita, como na versão .NET.
+          # PreserveHostHeader: o serviço recebe o Host do gateway e monta o header Location com o
+          # endereço público, e não com o interno.
+          routes:
+            - id: catalog-products
+              uri: ${CATALOG_SERVICE_URL:http://localhost:5001}
+              predicates:
+                - Path=/api/products,/api/products/**
+              filters:
+                - PreserveHostHeader
+            - id: order-orders
+              uri: ${ORDER_SERVICE_URL:http://localhost:5002}
+              predicates:
+                - Path=/api/orders,/api/orders/**
+              filters:
+                - PreserveHostHeader
+
 server:
   # Mesma porta do perfil "http" do projeto .NET, para rodar fora do Docker sem mudar o front.
   # No container, SERVER_PORT=8080.
@@ -15,7 +51,8 @@ management:
         include: health,info
   endpoint:
     health:
-      # /actuator/health/liveness e /actuator/health/readiness
+      # /actuator/health/liveness e /actuator/health/readiness. O gateway não tem dependências
+      # próprias: live e ready respondem igual, como na versão .NET.
       probes:
         enabled: true
       show-details: never

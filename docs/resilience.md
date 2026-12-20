@@ -35,6 +35,18 @@ transação; ela só cobre gravar o pedido e o evento no outbox.
 Cobertura: `CatalogHttpClientTest`, contra um servidor HTTP real (o embutido do JDK), testa parse, 404,
 retry só em falhas transitórias, timeout, conexão recusada e o circuito abrindo.
 
+## Cliente → Gateway → serviços
+
+O gateway não repete requisições: um POST repetido poderia criar um pedido em dobro, e quem sabe o que
+é seguro repetir é o serviço (o Order repete só os GETs ao Catalog).
+
+| Cenário | Resposta ao cliente | Validado em |
+|---|---|---|
+| Serviço de destino fora do ar | 502 em até 2 s (timeout de conexão) | `UpstreamUnavailableTest` e ambiente com o Catalog parado |
+| Serviço sem responder | 504 depois de 30 s | Configuração (`response-timeout`) |
+| Catalog fora, criação de pedido | 503 do Order, repassado pelo gateway | Ambiente |
+| Serviços fora | O gateway continua pronto (`/health/ready` Healthy): cada serviço tem o próprio health check | `UpstreamUnavailableTest` |
+
 ## Order → RabbitMQ → Notification
 
 A publicação passa pelo Transactional Outbox, e o consumo tem idempotência, retry e DLQ (detalhes em

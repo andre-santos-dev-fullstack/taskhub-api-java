@@ -18,14 +18,13 @@ Desligar uma e ligar a outra mantém os dados.
 | 2 | Catalog Service | Concluída |
 | 3 | Order Service | Concluída |
 | 4 | RabbitMQ e Notification Service | Concluída |
-| 5 | API Gateway | Próxima |
-| 6–7 | Instrumentação e stack de observabilidade | — |
+| 5 | API Gateway | Concluída |
+| 6–7 | Instrumentação e stack de observabilidade | Próxima |
 | 8–9 | Resiliência, testes finais e documentação | — |
 
-Catalog, Order e Notification estão completos e equivalentes aos da versão .NET, nos mesmos bancos: o
-pedido gera o evento `OrderCreated`, que chega ao Notification pelo RabbitMQ. O Gateway ainda só sobe e
-responde aos health checks do Actuator: até a Etapa 5, as chamadas do front pela porta 5000 não chegam
-aos serviços.
+Os quatro serviços estão completos e equivalentes aos da versão .NET: o front do MicroCommerce funciona
+com esta implementação, nos mesmos bancos, sem nenhuma alteração. O pedido gera o evento `OrderCreated`,
+que chega ao Notification pelo RabbitMQ. Falta a observabilidade (Etapas 6 e 7).
 
 ## Arquitetura
 
@@ -84,9 +83,9 @@ docker compose up -d --build
 | http://localhost:15672 | Painel do RabbitMQ (usuário e senha `microcommerce`) |
 | `localhost:5433` | PostgreSQL (usuário e senha `microcommerce`) |
 
-Cada serviço expõe `/actuator/health/liveness` e `/actuator/health/readiness`. Catalog, Order e
-Notification também respondem `/health`, `/health/ready` e `/health/live` em texto puro, no formato que
-o front lê. Rotas e contratos em [docs/api-endpoints.md](docs/api-endpoints.md); outbox, filas, retry e
+Cada serviço expõe `/actuator/health/liveness` e `/actuator/health/readiness`, e também `/health`,
+`/health/ready` e `/health/live` em texto puro, no formato que o front lê. O gateway roteia
+`/api/products/**` e `/api/orders/**`, preserva o Host, garante o `X-Correlation-Id` e centraliza o CORS. Rotas e contratos em [docs/api-endpoints.md](docs/api-endpoints.md); outbox, filas, retry e
 DLQ em [docs/messaging.md](docs/messaging.md); comportamento em cada cenário de falha em
 [docs/resilience.md](docs/resilience.md).
 
