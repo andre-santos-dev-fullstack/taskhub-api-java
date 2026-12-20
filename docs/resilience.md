@@ -35,6 +35,22 @@ transação; ela só cobre gravar o pedido e o evento no outbox.
 Cobertura: `CatalogHttpClientTest`, contra um servidor HTTP real (o embutido do JDK), testa parse, 404,
 retry só em falhas transitórias, timeout, conexão recusada e o circuito abrindo.
 
+## Order → RabbitMQ → Notification
+
+A publicação passa pelo Transactional Outbox, e o consumo tem idempotência, retry e DLQ (detalhes em
+[messaging.md](messaging.md)). Não há retry na publicação do pedido em si: o pedido é gravado uma vez, e
+quem insiste é o publicador do outbox, que só repete a entrega do evento, nunca a operação de negócio.
+
+| Cenário | Comportamento | Validado em |
+|---|---|---|
+| RabbitMQ fora do ar | Pedidos continuam sendo aceitos (201); o evento espera no outbox; o Order segue pronto e, depois de 30 s, o `/health` fica Degraded; o Notification fica não pronto (503) | `BrokerDownIntegrationTest` e ambiente com o broker parado |
+| RabbitMQ de volta | O publicador entrega os eventos represados, em ordem; tudo volta a Healthy | Ambiente |
+| Notification fora do ar | As mensagens ficam na fila durável do broker e são consumidas quando ele volta | Fila durável |
+| Notification nunca subiu (fila inexistente) | A publicação é `mandatory`: o broker devolve a mensagem e o evento continua no outbox até a fila existir | `OutboxRelayIntegrationTest` |
+| Falha ao processar o evento | 3 novas tentativas (500 ms, 1 s, 2 s); esgotadas, a mensagem vai para a DLQ | `OrderCreatedConsumptionIntegrationTest` |
+| Mensagem malformada | Vai para a DLQ, sem travar a fila | `OrderCreatedConsumptionIntegrationTest` |
+| Mesmo evento entregue duas vezes | Um único e-mail | `OrderCreatedConsumptionIntegrationTest` |
+
 ## Limitação conhecida
 
 **Sem reserva de estoque.** O Order consulta a disponibilidade, mas não baixa o estoque do Catalog:

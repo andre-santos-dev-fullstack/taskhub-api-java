@@ -2,11 +2,36 @@ spring:
   application:
     name: notification-service
 
+  # Padrões para rodar fora do Docker contra o RabbitMQ do Compose; no Compose vêm do ambiente.
+  rabbitmq:
+    host: ${SPRING_RABBITMQ_HOST:localhost}
+    port: ${SPRING_RABBITMQ_PORT:5672}
+    username: ${SPRING_RABBITMQ_USERNAME:microcommerce}
+    password: ${SPRING_RABBITMQ_PASSWORD:microcommerce}
+    # Com o broker fora, o health check desiste rápido em vez de esperar 60 s.
+    connection-timeout: 2s
+    listener:
+      simple:
+        # Esgotadas as tentativas, rejeita sem reenfileirar: o broker move a mensagem para a DLQ.
+        default-requeue-rejected: false
+        retry:
+          # 1 entrega + 3 novas tentativas, com 500 ms, 1 s e 2 s de intervalo (igual à versão .NET).
+          enabled: true
+          max-attempts: 4
+          initial-interval: 500ms
+          multiplier: 2
+          max-interval: 2s
+
 server:
   # Mesma porta do perfil "http" do projeto .NET, para rodar fora do Docker sem mudar o front.
   # No container, SERVER_PORT=8080.
   port: ${SERVER_PORT:5003}
   shutdown: graceful
+
+logging:
+  pattern:
+    # Os identificadores do evento em cada linha de log do processamento (MDC do listener).
+    level: "%5p [%X{correlationId:-}] [%X{eventId:-}]"
 
 management:
   endpoints:
@@ -19,3 +44,21 @@ management:
       probes:
         enabled: true
       show-details: never
+      # DEGRADED: broker fora (BrokerHealthIndicator).
+      status:
+        order: DOWN,OUT_OF_SERVICE,DEGRADED,UP,UNKNOWN
+        http-mapping:
+          DEGRADED: 200
+      group:
+        readiness:
+          # Consumir eventos é a única função do serviço: sem o broker, ele não está pronto.
+          include: readinessState,rabbit
+          status:
+            http-mapping:
+              DOWN: 503
+              OUT_OF_SERVICE: 503
+              DEGRADED: 503
+  health:
+    # Substituído por BrokerHealthIndicator, que reporta a queda do broker como DEGRADED.
+    rabbit:
+      enabled: false

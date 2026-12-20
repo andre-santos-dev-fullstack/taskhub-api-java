@@ -1,24 +1,40 @@
 package com.microcommerce.notification;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
-import org.springframework.http.HttpStatus;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
 class HealthProbesTest {
 
     @Autowired
-    private TestRestTemplate http;
+    private MockMvc mvc;
 
     @Test
-    void livenessAndReadinessAreUp() {
-        assertThat(http.getForEntity("/actuator/health/liveness", String.class).getStatusCode())
-                .isEqualTo(HttpStatus.OK);
-        assertThat(http.getForEntity("/actuator/health/readiness", String.class).getStatusCode())
-                .isEqualTo(HttpStatus.OK);
+    void actuatorProbesAreUp() throws Exception {
+        mvc.perform(get("/actuator/health/liveness")).andExpect(status().isOk());
+        mvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk());
+    }
+
+    /** Formato do ASP.NET, lido pelo painel de integrações do front. */
+    @ParameterizedTest
+    @ValueSource(strings = {"/health", "/health/ready", "/health/live"})
+    void textProbesAnswerHealthy(String path) throws Exception {
+        mvc.perform(get(path))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
+                .andExpect(content().string("Healthy"));
     }
 }

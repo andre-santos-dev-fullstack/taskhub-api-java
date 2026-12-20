@@ -40,7 +40,9 @@ import org.springframework.test.web.servlet.MockMvc;
  * API real sobre PostgreSQL, com o Catalog substituído por um mock (o cliente HTTP tem o próprio teste,
  * contra um servidor real): rotas, validação, 422, 503, cancelamento, outbox e correlação.
  */
-@SpringBootTest
+// Publicador do outbox desligado: aqui o que se verifica é o evento gravado junto com o pedido. A
+// entrega tem o próprio teste (OutboxRelayIntegrationTest).
+@SpringBootTest(properties = "outbox.relay.enabled=false")
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class OrdersApiIntegrationTest {

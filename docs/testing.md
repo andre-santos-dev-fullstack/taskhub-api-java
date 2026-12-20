@@ -16,8 +16,8 @@ scripts/mvn.sh verify
 scripts/mvn.sh -pl catalog-service -am verify
 ```
 
-Os testes de integração usam **Testcontainers** e precisam de Docker: sobem um PostgreSQL 17 real
-(a mesma versão do Compose). O `scripts/mvn.sh` monta o socket do Docker no container do build para isso.
+Os testes de integração usam **Testcontainers** e precisam de Docker: sobem PostgreSQL 17 e RabbitMQ 4.1
+reais (as mesmas versões do Compose). O `scripts/mvn.sh` monta o socket do Docker no container do build para isso.
 
 ## O que cada nível cobre
 
@@ -41,6 +41,18 @@ Os testes de integração usam **Testcontainers** e precisam de Docker: sobem um
 | `presentation.OrdersApiIntegrationTest` | Integração (PostgreSQL) | API real com o Catalog simulado: 201, 400, 422, 503, cancelamento, pedido e evento gravados juntos, `X-Correlation-Id` |
 | `HealthProbesTest` | Integração (PostgreSQL) | `/actuator/health/*` e `/health*` em texto puro |
 | `infrastructure.persistence.SchemaCompatibilityTest` | Integração (PostgreSQL) | Compatibilidade de banco com o .NET, incluindo as tabelas do outbox do MassTransit |
+| `infrastructure.messaging.OutboxRelayIntegrationTest` | Integração (PostgreSQL + RabbitMQ) | Evento entregue como JSON do contrato e apagado do outbox só depois da confirmação; sem fila de destino, espera no outbox |
+| `infrastructure.messaging.BrokerDownIntegrationTest` | Integração (PostgreSQL, broker inacessível) | **RabbitMQ indisponível**: pedido aceito, evento espera no outbox, `/health` Degraded, readiness Healthy |
+
+### Notification Service
+
+| Classe | Tipo | O que garante |
+|---|---|---|
+| `application.OrderCreatedProcessorTest` | Unitário (Mockito) | Texto do e-mail igual ao da versão .NET, evento repetido ignorado, falha libera a reserva e repassa a exceção |
+| `infrastructure.store.InMemoryNotificationStoreTest` | Unitário | Idempotência: reserva, liberação, notificações mais recentes primeiro |
+| `infrastructure.email.SimulatedEmailSenderTest` | Unitário | E-mail mascarado nos logs |
+| `infrastructure.messaging.OrderCreatedConsumptionIntegrationTest` | Integração (RabbitMQ) | Consumo real até `GET /api/notifications`, mesmo evento duas vezes = um e-mail, **falha no processamento**: 4 tentativas e DLQ, mensagem malformada na DLQ |
+| `HealthProbesTest` | Integração (RabbitMQ) | `/actuator/health/*` e `/health*` em texto puro |
 
 ## Compatibilidade de banco com o .NET
 

@@ -1,0 +1,59 @@
+package com.microcommerce.notification.presentation;
+
+import org.springframework.boot.actuate.health.HealthComponent;
+import org.springframework.boot.actuate.health.HealthEndpoint;
+import org.springframework.boot.actuate.health.Status;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Health checks no formato do ASP.NET: corpo em texto puro, {@code Healthy}, {@code Degraded} ou
+ * {@code Unhealthy}. O painel de integrações do front lê esse corpo, e
+ * as duas implementações do MicroCommerce atendem o mesmo front.
+ *
+ * <p>Os checks são os do Actuator, sem duplicação: {@code /health/live} usa o grupo liveness,
+ * {@code /health/ready} o grupo readiness (RabbitMQ) e {@code /health} todos os indicadores.
+ */
+@RestController
+class HealthTextController {
+
+    private static final String DEGRADED = "DEGRADED";
+
+    private final HealthEndpoint healthEndpoint;
+
+    HealthTextController(HealthEndpoint healthEndpoint) {
+        this.healthEndpoint = healthEndpoint;
+    }
+
+    @GetMapping(path = "/health/live", produces = MediaType.TEXT_PLAIN_VALUE)
+    ResponseEntity<String> live() {
+        return respond(healthEndpoint.healthForPath("liveness"), false);
+    }
+
+    /** Degraded conta como não pronto (503), como na versão .NET. */
+    @GetMapping(path = "/health/ready", produces = MediaType.TEXT_PLAIN_VALUE)
+    ResponseEntity<String> ready() {
+        return respond(healthEndpoint.healthForPath("readiness"), false);
+    }
+
+    /** Visão geral: Degraded responde 200. */
+    @GetMapping(path = "/health", produces = MediaType.TEXT_PLAIN_VALUE)
+    ResponseEntity<String> health() {
+        return respond(healthEndpoint.health(), true);
+    }
+
+    private static ResponseEntity<String> respond(HealthComponent health, boolean degradedIsOk) {
+        var status = health == null ? Status.UNKNOWN : health.getStatus();
+
+        if (Status.UP.equals(status)) {
+            return ResponseEntity.ok("Healthy");
+        }
+        if (DEGRADED.equals(status.getCode())) {
+            return ResponseEntity.status(degradedIsOk ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE).body("Degraded");
+        }
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body("Unhealthy");
+    }
+}

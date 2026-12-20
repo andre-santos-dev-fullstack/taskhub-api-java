@@ -22,6 +22,28 @@ spring:
     baseline-on-migrate: true
     baseline-version: 0
 
+  # Padrões para rodar fora do Docker contra o RabbitMQ do Compose; no Compose vêm do ambiente.
+  rabbitmq:
+    host: ${SPRING_RABBITMQ_HOST:localhost}
+    port: ${SPRING_RABBITMQ_PORT:5672}
+    username: ${SPRING_RABBITMQ_USERNAME:microcommerce}
+    password: ${SPRING_RABBITMQ_PASSWORD:microcommerce}
+    # Com o broker fora, o health check e o publicador desistem rápido em vez de esperar 60 s.
+    connection-timeout: 2s
+    # O publicador do outbox só apaga um evento confirmado pelo broker e encaminhado a uma fila.
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+
+# Transactional Outbox (OutboxRelay e OutboxBacklogHealthIndicator).
+outbox:
+  poll-interval: 1s
+  batch-size: 50
+  confirm-timeout: 5s
+  # Eventos não entregues há mais tempo que isso deixam o /health Degraded.
+  max-delivery-delay: 30s
+
 # Chamada ao Catalog Service: timeout por tentativa, retry e circuit breaker (CatalogClientProperties).
 catalog:
   base-url: ${CATALOG_BASE_URL:http://localhost:5001}
@@ -57,8 +79,18 @@ management:
       probes:
         enabled: true
       show-details: never
+      # DEGRADED: o serviço funciona, mas há eventos represados no outbox (OutboxBacklogHealthIndicator).
+      status:
+        order: DOWN,OUT_OF_SERVICE,DEGRADED,UP,UNKNOWN
+        http-mapping:
+          DEGRADED: 200
       group:
         readiness:
-          # Sem o banco o Order não registra pedidos. O RabbitMQ fica de fora: com o outbox, pedidos
-          # continuam sendo aceitos com o broker parado.
+          # Sem o banco o Order não registra pedidos. O RabbitMQ e o outbox ficam de fora: com o
+          # outbox, pedidos continuam sendo aceitos com o broker parado.
           include: readinessState,db
+  health:
+    # Sem indicador do RabbitMQ: com o outbox, a queda do broker não impede o Order de funcionar e
+    # aparece no /health pelo orderOutbox (eventos parados há mais de 30 s), como na versão .NET.
+    rabbit:
+      enabled: false

@@ -17,15 +17,15 @@ Desligar uma e ligar a outra mantém os dados.
 | 1 | Estrutura Maven, quatro serviços, Docker Compose com PostgreSQL e RabbitMQ | Concluída |
 | 2 | Catalog Service | Concluída |
 | 3 | Order Service | Concluída |
-| 4 | RabbitMQ e Notification Service | Próxima |
-| 5 | API Gateway | — |
+| 4 | RabbitMQ e Notification Service | Concluída |
+| 5 | API Gateway | Próxima |
 | 6–7 | Instrumentação e stack de observabilidade | — |
 | 8–9 | Resiliência, testes finais e documentação | — |
 
-Catalog e Order estão completos e já atendem o front no lugar do .NET, nos mesmos bancos. O Order grava
-o evento `OrderCreated` no outbox junto com o pedido, mas a entrega ao RabbitMQ chega na Etapa 4: até
-lá, os eventos ficam guardados e nenhuma notificação sai. Notification e Gateway ainda só sobem e
-respondem aos health checks do Actuator.
+Catalog, Order e Notification estão completos e equivalentes aos da versão .NET, nos mesmos bancos: o
+pedido gera o evento `OrderCreated`, que chega ao Notification pelo RabbitMQ. O Gateway ainda só sobe e
+responde aos health checks do Actuator: até a Etapa 5, as chamadas do front pela porta 5000 não chegam
+aos serviços.
 
 ## Arquitetura
 
@@ -80,14 +80,15 @@ docker compose up -d --build
 | http://localhost:5000 | API Gateway: ponto de entrada |
 | http://localhost:5001/swagger | Swagger do Catalog Service |
 | http://localhost:5002/swagger | Swagger do Order Service |
-| http://localhost:5003 | Notification Service |
+| http://localhost:5003/api/notifications | Notificações processadas (demonstração) |
 | http://localhost:15672 | Painel do RabbitMQ (usuário e senha `microcommerce`) |
 | `localhost:5433` | PostgreSQL (usuário e senha `microcommerce`) |
 
-Cada serviço expõe `/actuator/health/liveness` e `/actuator/health/readiness`. Catalog e Order também
-respondem `/health`, `/health/ready` e `/health/live` em texto puro, no formato que o front lê. Rotas e
-contratos em [docs/api-endpoints.md](docs/api-endpoints.md); timeouts, retry e circuit breaker da
-chamada ao Catalog em [docs/resilience.md](docs/resilience.md).
+Cada serviço expõe `/actuator/health/liveness` e `/actuator/health/readiness`. Catalog, Order e
+Notification também respondem `/health`, `/health/ready` e `/health/live` em texto puro, no formato que
+o front lê. Rotas e contratos em [docs/api-endpoints.md](docs/api-endpoints.md); outbox, filas, retry e
+DLQ em [docs/messaging.md](docs/messaging.md); comportamento em cada cenário de falha em
+[docs/resilience.md](docs/resilience.md).
 
 ```bash
 docker compose ps          # estado e saúde dos containers

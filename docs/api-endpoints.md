@@ -85,6 +85,21 @@ Um `{id}` que não é UUID responde 404, como a restrição de rota `{id:guid}` 
 **Correlação.** O Order lê o header `X-Correlation-Id` (ou gera um, se faltar ou não for UUID),
 devolve-o na resposta, coloca-o nos logs da requisição e no evento `OrderCreated`.
 
+## Notification Service (`/api/notifications`)
+
+| Método | Rota | Descrição |
+|---|---|---|
+| `GET` | `/api/notifications?count=20` | Notificações processadas por esta instância, mais recentes primeiro; `count` de 1 a 100 |
+
+Fica fora do gateway: o front consulta direto no serviço (porta 5003). É uma consulta de demonstração;
+o registro é em memória e se perde num restart, como na versão .NET.
+
+```json
+[ { "eventId": "edfa1f7f-...", "orderId": "066a85a4-...", "recipient": "ana@exemplo.com",
+    "subject": "Pedido 066a85a4 confirmado", "totalAmount": 399.90,
+    "correlationId": "11111111-...", "sentAt": "2026-12-20T04:23:21.453759Z" } ]
+```
+
 ## Erros (ProblemDetails, RFC 9457)
 
 | Situação | Status | Corpo |
@@ -105,8 +120,8 @@ Spring inclui `instance` (o caminho da requisição), campo opcional da RFC que 
 | Endpoint | Resposta | Consulta |
 |---|---|---|
 | `/health/live` | `Healthy` (200) | Nada: o processo responde |
-| `/health/ready` | `Healthy` (200) ou `Unhealthy` (503) | Dependências essenciais (Catalog e Order: PostgreSQL) |
-| `/health` | `Healthy` (200) ou `Unhealthy` (503) | Todos os indicadores |
+| `/health/ready` | `Healthy` (200); `Degraded` ou `Unhealthy` (503) | Dependências essenciais: Catalog e Order, PostgreSQL; Notification, RabbitMQ |
+| `/health` | `Healthy` ou `Degraded` (200); `Unhealthy` (503) | Todos os indicadores; no Order, inclui os eventos parados no outbox há mais de 30 s (Degraded) |
 | `/actuator/health/liveness` e `/actuator/health/readiness` | JSON do Actuator | Os mesmos grupos |
 
 O corpo em texto puro é o formato do ASP.NET, que o painel de integrações do front lê.

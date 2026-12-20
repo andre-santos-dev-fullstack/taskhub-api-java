@@ -101,8 +101,8 @@ reais, descritas em [testing.md](testing.md).
 
 `outbox_messages` guarda os eventos ainda não entregues ao RabbitMQ: o `OrderCreated` é gravado na mesma
 transação do pedido (se a transação for desfeita, o evento também é), com o JSON do contrato em `payload`
-(`jsonb`). O publicador que entrega e apaga as linhas chega na Etapa 4; até lá, os eventos ficam
-guardados e saem quando ele entrar.
+(`jsonb`). O `OutboxRelay` entrega os eventos ao RabbitMQ e apaga cada linha depois da confirmação do
+broker; uma linha na tabela é um evento ainda não entregue. Detalhes em [messaging.md](messaging.md).
 
 **Consequência a conhecer:** eventos que ficarem no outbox de uma implementação no momento da troca só
 são entregues quando ela voltar. Um `docker compose down` normal dá tempo de o outbox esvaziar (a
