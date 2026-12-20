@@ -2,11 +2,36 @@ spring:
   application:
     name: catalog-service
 
+  # Padrões para rodar fora do Docker contra o PostgreSQL do Compose (porta 5433). Valores de
+  # desenvolvimento local, os mesmos do .env.example; no Compose vêm de variáveis de ambiente.
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5433/microcommerce_catalog}
+    username: ${SPRING_DATASOURCE_USERNAME:microcommerce}
+    password: ${SPRING_DATASOURCE_PASSWORD:microcommerce}
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      # O schema é do Flyway; o Hibernate só confere se o mapeamento bate com ele.
+      ddl-auto: validate
+
+  flyway:
+    # O banco pode ter sido criado pelo MicroCommerce .NET (tabelas sem flyway_schema_history).
+    # Baseline na versão 0 faz as migrations idempotentes rodarem por cima, sem recriar nada.
+    # Ver docs/database.md.
+    baseline-on-migrate: true
+    baseline-version: 0
+
 server:
   # Mesma porta do perfil "http" do projeto .NET, para rodar fora do Docker sem mudar o front.
   # No container, SERVER_PORT=8080.
   port: ${SERVER_PORT:5001}
   shutdown: graceful
+
+springdoc:
+  swagger-ui:
+    # Mesmo endereço do Swagger da versão .NET.
+    path: /swagger
 
 management:
   endpoints:
@@ -19,3 +44,7 @@ management:
       probes:
         enabled: true
       show-details: never
+      group:
+        readiness:
+          # Sem o banco o catálogo não cumpre sua função.
+          include: readinessState,db

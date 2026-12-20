@@ -15,15 +15,15 @@ Desligar uma e ligar a outra mantém os dados.
 | Etapa | Conteúdo | Estado |
 |---|---|---|
 | 1 | Estrutura Maven, quatro serviços, Docker Compose com PostgreSQL e RabbitMQ | Concluída |
-| 2 | Catalog Service | Próxima |
-| 3 | Order Service | — |
+| 2 | Catalog Service | Concluída |
+| 3 | Order Service | Próxima |
 | 4 | RabbitMQ e Notification Service | — |
 | 5 | API Gateway | — |
 | 6–7 | Instrumentação e stack de observabilidade | — |
 | 8–9 | Resiliência, testes finais e documentação | — |
 
-Nesta etapa os serviços ainda não têm regra de negócio: sobem, respondem aos health checks do
-Actuator e entram no Compose.
+O Catalog Service está completo e já atende o front no lugar do .NET, no mesmo banco. Order,
+Notification e Gateway ainda só sobem e respondem aos health checks do Actuator.
 
 ## Arquitetura
 
@@ -75,13 +75,15 @@ docker compose up -d --build
 | Endereço | O que é |
 |---|---|
 | http://localhost:5000 | API Gateway: ponto de entrada |
-| http://localhost:5001 | Catalog Service |
+| http://localhost:5001/swagger | Swagger do Catalog Service |
 | http://localhost:5002 | Order Service |
 | http://localhost:5003 | Notification Service |
 | http://localhost:15672 | Painel do RabbitMQ (usuário e senha `microcommerce`) |
 | `localhost:5433` | PostgreSQL (usuário e senha `microcommerce`) |
 
-Cada serviço expõe `/actuator/health/liveness` e `/actuator/health/readiness`.
+Cada serviço expõe `/actuator/health/liveness` e `/actuator/health/readiness`. O Catalog também
+responde `/health`, `/health/ready` e `/health/live` em texto puro, no formato que o front lê. Rotas e
+contratos em [docs/api-endpoints.md](docs/api-endpoints.md).
 
 ```bash
 docker compose ps          # estado e saúde dos containers
@@ -104,6 +106,9 @@ Sem JDK, só com Docker: o script roda o mesmo build num container Maven.
 ```bash
 scripts/mvn.sh verify
 ```
+
+Os testes de integração usam Testcontainers (PostgreSQL real) e precisam de Docker. O que cada um
+cobre, incluindo a prova de compatibilidade de banco com o .NET, está em [docs/testing.md](docs/testing.md).
 
 ## Estrutura
 

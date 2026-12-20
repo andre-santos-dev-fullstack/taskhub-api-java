@@ -70,7 +70,7 @@ O banco pode ter sido criado por qualquer uma das implementações, e a outra pr
 | Banco criado pelo .NET, Java sobe | O Flyway não pode recriar tabelas que já existem. |
 | Banco criado pelo Java, .NET sobe | O EF Core não pode tentar aplicar migrations já aplicadas. |
 
-Estratégia (implementada a partir da Etapa 2):
+Estratégia (implementada no Catalog; no Order, na Etapa 3):
 
 1. **Migrations idempotentes.** O schema do domínio é criado com `CREATE TABLE IF NOT EXISTS` e
    `CREATE INDEX IF NOT EXISTS`, idêntico ao gerado pelo EF.
@@ -84,6 +84,10 @@ Estratégia (implementada a partir da Etapa 2):
    se o histórico diz que ela foi aplicada, as tabelas precisam existir.
 4. **Tabelas próprias de cada implementação convivem.** O outbox do Java (`outbox_messages`) e a
    `flyway_schema_history` são ignorados pelo EF; as tabelas do MassTransit são ignoradas pelo Java.
+
+No Catalog, as migrations são `V1__create_products.sql` (schema) e `V2__register_ef_core_history.sql`
+(histórico do EF). A prova está em `SchemaCompatibilityTest` e na validação com as duas implementações
+reais, descritas em [testing.md](testing.md).
 
 **Consequência a conhecer:** eventos que ficarem no outbox de uma implementação no momento da troca só
 são entregues quando ela voltar. Um `docker compose down` normal dá tempo de o outbox esvaziar (a
