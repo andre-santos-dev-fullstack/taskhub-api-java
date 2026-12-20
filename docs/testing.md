@@ -19,6 +19,22 @@ scripts/mvn.sh -pl catalog-service -am verify
 Os testes de integração usam **Testcontainers** e precisam de Docker: sobem PostgreSQL 17 e RabbitMQ 4.1
 reais (as mesmas versões do Compose). O `scripts/mvn.sh` monta o socket do Docker no container do build para isso.
 
+Total: **147 testes** em 5 módulos (observability 3, Catalog 46, Order 52, Notification 26, Gateway 20).
+
+## Cenários de ponta a ponta no ambiente completo
+
+Além da suíte automatizada, `scripts/resilience-scenarios.sh` roda contra o Docker Compose no ar e
+confere 35 verificações: fluxo completo com trace e logs, timeout HTTP, Catalog fora do ar com circuit
+breaker, RabbitMQ fora, Notification fora, falha no processamento com DLQ, mensagem malformada e
+idempotência. Resultados e detalhes em [resilience.md](resilience.md#validação-no-ambiente-completo).
+
+```bash
+docker compose up -d --build --wait
+scripts/resilience-scenarios.sh
+```
+
+O script cria dados de teste e para containers: rode-o num ambiente de teste.
+
 ## O que cada nível cobre
 
 ### Catalog Service

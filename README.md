@@ -21,7 +21,8 @@ Desligar uma e ligar a outra mantém os dados.
 | 5 | API Gateway | Concluída |
 | 6 | Instrumentação: traces, métricas e logs | Concluída |
 | 7 | Stack de observabilidade (Collector, Prometheus, Loki, Tempo, Grafana) | Concluída |
-| 8–9 | Resiliência, testes finais e documentação | Próxima |
+| 8 | Cenários de falha, testes finais e execução completa no Compose | Concluída |
+| 9 | Documentação final | Próxima |
 
 Os quatro serviços estão completos e equivalentes aos da versão .NET: o front do MicroCommerce funciona
 com esta implementação, nos mesmos bancos, sem nenhuma alteração. O pedido gera o evento `OrderCreated`,
@@ -145,9 +146,18 @@ Sem JDK, só com Docker: o script roda o mesmo build num container Maven.
 scripts/mvn.sh verify
 ```
 
-Os testes de integração usam Testcontainers (PostgreSQL e RabbitMQ reais) e precisam de Docker. O que
-cada um cobre, incluindo a prova de compatibilidade de banco com o .NET, está em
-[docs/testing.md](docs/testing.md).
+São 147 testes: unitários (JUnit 5, Mockito) e de integração com Testcontainers (PostgreSQL e RabbitMQ
+reais), que precisam de Docker. O que cada um cobre, incluindo a prova de compatibilidade de banco com
+o .NET, está em [docs/testing.md](docs/testing.md).
+
+**Cenários de falha no ambiente completo.** Com o Compose no ar, o script abaixo para, congela e
+religa containers (Catalog, RabbitMQ, Notification) e confere o comportamento nas respostas, métricas,
+traces e logs: timeout, Catalog fora com circuit breaker, broker fora com outbox, DLQ, idempotência.
+Ele cria dados de teste: rode num ambiente de teste.
+
+```bash
+scripts/resilience-scenarios.sh
+```
 
 ## Estrutura
 
@@ -168,7 +178,7 @@ microservices-microcommerce-java/
 │       ├── tempo/
 │       └── grafana/               # datasources, correlações e os 4 dashboards
 ├── docs/
-├── scripts/                       # mvn.sh: build num container Maven
+├── scripts/                       # mvn.sh (build num container Maven), resilience-scenarios.sh
 ├── docker-compose.yml
 ├── .env.example
 └── pom.xml                        # parent: versões e plugins

@@ -63,6 +63,28 @@ quem insiste é o publicador do outbox, que só repete a entrega do evento, nunc
 | Mensagem malformada | Vai para a DLQ, sem travar a fila | `OrderCreatedConsumptionIntegrationTest` |
 | Mesmo evento entregue duas vezes | Um único e-mail | `OrderCreatedConsumptionIntegrationTest` |
 
+## Validação no ambiente completo
+
+`scripts/resilience-scenarios.sh` executa os cenários contra o Docker Compose (parando, congelando e
+religando containers de verdade) e confere cada resultado nas respostas HTTP, nos health checks, nas
+métricas, nos traces do Tempo e nos logs do Loki. Resultado da execução da Etapa 8: **35 verificações,
+todas passaram**.
+
+| # | Cenário | Como é provocado | Resultado observado |
+|---|---|---|---|
+| 1 | Fluxo completo | Pedido pelo gateway | 201; notificação registrada; um trace com os 4 serviços, encontrado pelo `correlation.id`; logs do trace no Loki |
+| 2 | **Timeout na comunicação HTTP** | `docker pause` no Catalog (aceita a conexão e não responde) | 503 depois de ~10 s: 3 tentativas cortadas em 3 s cada |
+| 3 | **Catalog indisponível** | `docker stop` no Catalog | Gateway: 502 nas rotas do Catalog. Order: 503; depois de algumas falhas o circuito abre e a recusa sai em ~20 ms, sem chamar o Catalog; métrica `orders_rejected{reason="catalog_unavailable"}`; traces com erro no Tempo. Com o Catalog de volta, o circuito fecha e o pedido é aceito |
+| 4 | **RabbitMQ indisponível** | `docker stop` no RabbitMQ | Pedido aceito (201); evento no outbox (`outbox_pending` = 1); Order pronto e, depois de 30 s, `/health` Degraded; Notification não pronto (503). Broker de volta: evento entregue e notificado, outbox zerado, tudo Healthy |
+| 5 | **Notification indisponível** | `docker stop` no Notification | Pedido aceito; a mensagem espera na fila durável; consumida quando o Notification volta |
+| 6 | **Falha no processamento de eventos** | Evento sem `orderId` publicado no exchange | 4 tentativas (`notifications_failed` +4) e a mensagem vai para a DLQ |
+| 7 | Mensagem malformada | JSON inválido publicado no exchange | Vai para a DLQ sem travar a fila |
+| 8 | Idempotência | O mesmo evento publicado duas vezes | Uma notificação; `notifications_duplicates_ignored` +1 |
+
+O script cria dados de teste, para containers e deixa mensagens na DLQ: rode-o num ambiente de teste.
+Na validação, ele rodou com o `docker-compose.yml` do projeto sobre **cópias** dos volumes, para não
+tocar os dados compartilhados com a versão .NET.
+
 ## Limitação conhecida
 
 **Sem reserva de estoque.** O Order consulta a disponibilidade, mas não baixa o estoque do Catalog:
