@@ -20,13 +20,13 @@ Desligar uma e ligar a outra mantém os dados.
 | 4 | RabbitMQ e Notification Service | Concluída |
 | 5 | API Gateway | Concluída |
 | 6 | Instrumentação: traces, métricas e logs | Concluída |
-| 7 | Stack de observabilidade (Collector, Prometheus, Loki, Tempo, Grafana) | Próxima |
-| 8–9 | Resiliência, testes finais e documentação | — |
+| 7 | Stack de observabilidade (Collector, Prometheus, Loki, Tempo, Grafana) | Concluída |
+| 8–9 | Resiliência, testes finais e documentação | Próxima |
 
 Os quatro serviços estão completos e equivalentes aos da versão .NET: o front do MicroCommerce funciona
 com esta implementação, nos mesmos bancos, sem nenhuma alteração. O pedido gera o evento `OrderCreated`,
-que chega ao Notification pelo RabbitMQ. Os serviços já produzem traces, métricas e logs (um pedido é
-um único trace, do gateway ao e-mail); a stack que os armazena e exibe chega na Etapa 7.
+que chega ao Notification pelo RabbitMQ, e cada pedido é um único trace, do gateway ao e-mail, visível
+no Grafana junto com os logs e as métricas.
 
 ## Arquitetura
 
@@ -63,7 +63,8 @@ Detalhes e decisões em [docs/architecture.md](docs/architecture.md); banco e co
 | Mensageria | RabbitMQ 4.1, Spring AMQP |
 | HTTP entre serviços | `RestClient` + Resilience4j (retry e circuit breaker) |
 | Gateway | Spring Cloud Gateway |
-| Observabilidade | Micrometer, Micrometer Tracing + OpenTelemetry (OTLP), Prometheus, Logback JSON |
+| Instrumentação | Micrometer, Micrometer Tracing + OpenTelemetry (OTLP), Logback JSON |
+| Observabilidade | OpenTelemetry Collector, Prometheus, Grafana Loki, Grafana Tempo, Grafana |
 | Build | Maven (multi-módulo) |
 | Testes | JUnit 5, Mockito, Testcontainers |
 | Infraestrutura | Docker, Docker Compose |
@@ -83,16 +84,18 @@ docker compose up -d --build
 | http://localhost:5001/swagger | Swagger do Catalog Service |
 | http://localhost:5002/swagger | Swagger do Order Service |
 | http://localhost:5003/api/notifications | Notificações processadas (demonstração) |
+| http://localhost:3000 | **Grafana** (usuário `admin`, senha `microcommerce`) |
+| http://localhost:9090 | Prometheus |
 | http://localhost:15672 | Painel do RabbitMQ (usuário e senha `microcommerce`) |
 | `localhost:5433` | PostgreSQL (usuário e senha `microcommerce`) |
 
 Cada serviço expõe `/actuator/health/liveness` e `/actuator/health/readiness`, e também `/health`,
 `/health/ready` e `/health/live` em texto puro, no formato que o front lê. O gateway roteia
-`/api/products/**` e `/api/orders/**`, preserva o Host, garante o `X-Correlation-Id` e centraliza o CORS. Rotas e contratos em [docs/api-endpoints.md](docs/api-endpoints.md); outbox, filas, retry e
-DLQ em [docs/messaging.md](docs/messaging.md); comportamento em cada cenário de falha em
-[docs/resilience.md](docs/resilience.md). Cada serviço expõe métricas em `/actuator/prometheus` e escreve
-logs JSON com `trace_id`, `span_id` e `correlation_id` (`docker compose logs`); detalhes em
-[docs/observability.md](docs/observability.md).
+`/api/products/**` e `/api/orders/**`, preserva o Host, garante o `X-Correlation-Id` e centraliza o
+CORS. Rotas e contratos em [docs/api-endpoints.md](docs/api-endpoints.md); outbox, filas, retry e DLQ em
+[docs/messaging.md](docs/messaging.md); comportamento em cada cenário de falha em
+[docs/resilience.md](docs/resilience.md); containers, portas, volumes e redes em
+[docs/docker.md](docs/docker.md).
 
 ```bash
 docker compose ps          # estado e saúde dos containers
@@ -101,6 +104,32 @@ docker compose down        # remove os containers e mantém os dados (volumes)
 
 Sem `.env`, valem os padrões do [`docker-compose.yml`](docker-compose.yml), que são os mesmos do
 projeto .NET. Para mudar portas ou credenciais, copie [`.env.example`](.env.example) para `.env`.
+
+## Observabilidade
+
+O Grafana abre no dashboard **MicroCommerce Overview**; os outros três estão na pasta MicroCommerce:
+**Services Performance**, **RabbitMQ** e **Distributed Tracing**.
+
+**Ver o trace de um pedido:**
+
+1. Crie um pedido pelo gateway (ou pelo front):
+
+   ```bash
+   curl -X POST http://localhost:5000/api/orders -H "Content-Type: application/json" \
+     -d '{"customerEmail":"ana@exemplo.com","items":[{"productId":"<id-do-produto>","quantity":1}]}'
+   ```
+
+2. No Grafana, abra o dashboard **MicroCommerce Distributed Tracing** e clique no trace em
+   **Traces recentes de pedidos**, ou use *Explore → Tempo* e busque por `correlation.id`.
+3. O trace mostra o caminho inteiro: gateway, Order, chamadas ao Catalog, consultas ao banco, outbox,
+   publicação no RabbitMQ e o processamento no Notification.
+4. Em qualquer span, **Logs for this span** abre os logs do mesmo trace no Loki; num log, o `trace_id`
+   leva de volta ao trace. Nos gráficos de latência, os pontos (exemplars) também abrem o trace.
+
+Os logs também saem em JSON no console (`docker compose logs`), com `trace_id`, `span_id` e
+`correlation_id`. Detalhes em [docs/observability.md](docs/observability.md),
+[docs/tracing.md](docs/tracing.md), [docs/metrics.md](docs/metrics.md) e
+[docs/logging.md](docs/logging.md).
 
 ## Build e testes
 
@@ -116,23 +145,31 @@ Sem JDK, só com Docker: o script roda o mesmo build num container Maven.
 scripts/mvn.sh verify
 ```
 
-Os testes de integração usam Testcontainers (PostgreSQL real) e precisam de Docker. O que cada um
-cobre, incluindo a prova de compatibilidade de banco com o .NET, está em [docs/testing.md](docs/testing.md).
+Os testes de integração usam Testcontainers (PostgreSQL e RabbitMQ reais) e precisam de Docker. O que
+cada um cobre, incluindo a prova de compatibilidade de banco com o .NET, está em
+[docs/testing.md](docs/testing.md).
 
 ## Estrutura
 
 ```text
 microservices-microcommerce-java/
-├── contracts/               # contratos de eventos (OrderCreated)
-├── observability/           # telemetria comum: traces, métricas, logs JSON
-├── catalog-service/         # domain · application · infrastructure · presentation
+├── contracts/                     # contratos de eventos (OrderCreated)
+├── observability/                 # telemetria comum: traces, métricas, logs JSON
+├── catalog-service/               # domain · application · infrastructure · presentation
 ├── order-service/
 ├── notification-service/
 ├── api-gateway/
-├── infrastructure/postgres/ # init-databases.sh: cria o banco do Order
+├── infrastructure/
+│   ├── postgres/                  # init-databases.sh: cria o banco do Order
+│   └── observability/
+│       ├── otel-collector/        # recepção OTLP, métricas dos spans, envio a Tempo e Loki
+│       ├── prometheus/            # alvos de coleta
+│       ├── loki/
+│       ├── tempo/
+│       └── grafana/               # datasources, correlações e os 4 dashboards
 ├── docs/
-├── scripts/                 # mvn.sh: build num container Maven
+├── scripts/                       # mvn.sh: build num container Maven
 ├── docker-compose.yml
 ├── .env.example
-└── pom.xml                  # parent: versões e plugins
+└── pom.xml                        # parent: versões e plugins
 ```

@@ -1,12 +1,12 @@
 # Observabilidade
 
-Os três pilares, nos quatro serviços:
+Os três pilares, nos quatro serviços, com a stack completa no Docker Compose:
 
-| Pilar | Como | Detalhes |
-|---|---|---|
-| Traces | Micrometer Tracing + OpenTelemetry, W3C Trace Context, exportação OTLP | [tracing.md](tracing.md) |
-| Métricas | Micrometer + Prometheus (`/actuator/prometheus`) | [metrics.md](metrics.md) |
-| Logs | Logback em JSON no console e por OTLP | [logging.md](logging.md) |
+| Pilar | Instrumentação | Armazenamento | Detalhes |
+|---|---|---|---|
+| Traces | Micrometer Tracing + OpenTelemetry, W3C Trace Context, OTLP | Grafana Tempo | [tracing.md](tracing.md) |
+| Métricas | Micrometer + Prometheus (`/actuator/prometheus`) | Prometheus | [metrics.md](metrics.md) |
+| Logs | Logback em JSON no console e por OTLP | Grafana Loki | [logging.md](logging.md) |
 
 ```mermaid
 flowchart LR
@@ -18,11 +18,79 @@ flowchart LR
     end
 
     otel[OpenTelemetry Collector]
+    tempo[(Tempo)]
+    loki[(Loki)]
     prom[(Prometheus)]
+    rabbit[RabbitMQ]
+    grafana[Grafana]
 
     services -->|OTLP: traces e logs| otel
+    otel -->|traces| tempo
+    otel -->|logs| loki
     prom -->|coleta /actuator/prometheus| services
+    prom -->|coleta métricas dos spans| otel
+    prom -->|coleta rabbitmq_prometheus| rabbit
+    grafana --> prom
+    grafana --> loki
+    grafana --> tempo
 ```
+
+## Acesso
+
+| Endereço | O que é |
+|---|---|
+| http://localhost:3000 | **Grafana** (usuário `admin`, senha `microcommerce`, do `.env.example`). Abre na visão geral |
+| http://localhost:9090 | Prometheus (consultas e alvos em *Status → Targets*) |
+| `localhost:4317` / `4318` | Collector (OTLP gRPC e HTTP), só no localhost: para serviços rodando fora do Docker |
+
+Loki, Tempo e o Collector não ficam expostos no host: o Grafana os consulta pela rede interna.
+
+## Componentes
+
+| Componente | Imagem | Configuração | Papel |
+|---|---|---|---|
+| OpenTelemetry Collector | `otel/opentelemetry-collector-contrib:0.166.0` | `infrastructure/observability/otel-collector/config.yaml` | Recebe traces e logs por OTLP; encaminha traces ao Tempo e logs ao Loki; calcula métricas dos spans (`spanmetrics`) e o grafo de serviços (`servicegraph`) |
+| Prometheus | `prom/prometheus:v3.16.0` | `infrastructure/observability/prometheus/prometheus.yml` | Coleta os quatro serviços, o RabbitMQ, as métricas dos spans e a própria stack; exemplars ligados |
+| Loki | `grafana/loki:3.7.11` | `infrastructure/observability/loki/config.yaml` | Recebe logs por OTLP nativo; `service_name` vira label, `trace_id` e atributos viram structured metadata |
+| Tempo | `grafana/tempo:3.1.1` | `infrastructure/observability/tempo/config.yaml` | Armazena os traces (modo monolítico, armazenamento local) |
+| Grafana | `grafana/grafana:13.3.2` | `infrastructure/observability/grafana/` | Datasources, correlações e dashboards provisionados |
+
+Mesmas imagens e versões da stack da versão .NET. Retenção de dois dias para logs e traces e de sete
+para métricas, nos volumes `microcommerce-java-*-data`.
+
+**Métricas dos spans no Collector.** O mapa de dependências e as durações por operação vêm dos conectores
+`spanmetrics` e `servicegraph` do Collector (`traces_span_metrics_*`, `traces_service_graph_*`), e não do
+gerador de métricas do Tempo: funcionam igual com qualquer backend de traces e ficam visíveis no próprio
+Prometheus. O grafo inclui os bancos como nós (`microcommerce_catalog`, `microcommerce_order`).
+
+## Correlação entre logs, métricas e traces
+
+| De | Para | Como |
+|---|---|---|
+| Log no Loki | Trace no Tempo | Link "Ver trace" no `trace_id` do log (derived field sobre a structured metadata) |
+| Span no Tempo | Logs no Loki | "Logs for this span": `{service_name="..."} \| trace_id="..."` |
+| Span no Tempo | Métricas no Prometheus | Taxa de chamadas e latência p95 da operação; mapa de serviços |
+| Gráfico de latência no Prometheus | Trace no Tempo | Exemplars: os pontos dos gráficos de p95/p99 levam o `trace_id` da requisição |
+
+Configuração em `infrastructure/observability/grafana/provisioning/datasources/datasources.yaml`, com UIDs
+fixos (`prometheus`, `loki`, `tempo`).
+
+## Dashboards
+
+Pasta **MicroCommerce** no Grafana, provisionados de `infrastructure/observability/grafana/dashboards/`:
+
+| Dashboard | Conteúdo |
+|---|---|
+| **MicroCommerce Overview** (página inicial) | Estado dos quatro serviços e do RabbitMQ; requisições por minuto; latência média, p95 e p99 (com exemplars); taxa de erros 4xx e 5xx; CPU e memória; pedidos criados, cancelados e recusados por motivo; valor dos pedidos; eventos no outbox |
+| **MicroCommerce Services Performance** | Por serviço (filtro): requisições por rota e status, latência p50/p95/p99 e por rota, erros, rotas do gateway, chamadas do Order ao Catalog, CPU, heap, GC, threads da JVM e do Tomcat, pool de conexões e consultas ao banco |
+| **MicroCommerce RabbitMQ** | Broker no ar, consumidores, conexões, canais, mensagens na DLQ; mensagens disponíveis e não confirmadas por fila; consumidores por fila; taxas de publicação, consumo e falhas; do lado das aplicações, eventos publicados, outbox, notificações e tempos de processamento |
+| **MicroCommerce Distributed Tracing** | Mapa de serviços; requisições entre serviços; duração p95 por operação e das operações de negócio; operações mais lentas; erros por operação; traces recentes, com erro e lentos (TraceQL); logs de aviso e erro com link para o trace |
+
+O filtro de fila do dashboard do RabbitMQ mostra só as filas desta implementação
+(`notification.order-created*`): o broker é compartilhado com a versão .NET, cujas filas também existem.
+
+Os arquivos JSON são a fonte dos dashboards: alterações feitas pela interface não são salvas
+(`allowUiUpdates: false`).
 
 ## Módulo `observability`
 
@@ -48,16 +116,28 @@ enxerga: os spans de negócio, o contexto de trace através do outbox e as métr
 | Logs | Collector (OTLP/HTTP) | `MANAGEMENT_OTLP_LOGGING_ENDPOINT` |
 | Métricas | Prometheus coleta de cada serviço | `/actuator/prometheus` |
 
-Sem os endpoints OTLP, nada é exportado: os testes e a execução local sem o Collector não tentam enviar.
+No Compose, os endpoints OTLP apontam para o Collector. Sem eles, nada é exportado: os testes e a
+execução local sem o Collector não tentam enviar.
 
 ## Validação
 
-Feita com um Collector real recebendo os dados por OTLP, numa pilha isolada (Etapa 6):
+- **Instrumentação** (Etapa 6), com um Collector real numa pilha isolada: um pedido criado pelo gateway
+  gerou um trace com 18 spans nos 4 serviços; os logs dele saíram com o mesmo `trace_id`; nenhuma
+  consulta de polling ou de inicialização virou trace próprio.
+- **Stack** (Etapa 7), no Compose: os 11 alvos do Prometheus no ar; métricas dos spans e grafo de
+  serviços (`user → api-gateway → order-service → catalog-service`, mais os bancos); exemplars com
+  `trace_id`; logs dos 4 serviços no Loki com `trace_id` e `correlationId`; busca de traces no Tempo;
+  datasources saudáveis e os 4 dashboards com dados.
 
-- Um pedido criado pelo gateway gerou **um trace com 18 spans nos 4 serviços**, do `http post` no
-  gateway ao `notification.process`, passando pelas chamadas ao Catalog, pelas consultas ao banco, pelo
-  outbox e pelo RabbitMQ.
-- Os logs desse pedido saíram em JSON e por OTLP, com o mesmo `trace_id` e o `correlation_id`.
-- Nenhuma consulta do polling do outbox nem da inicialização virou trace próprio.
-- As métricas de negócio refletiram o pedido; a URI do cliente HTTP saiu em template e os health checks
-  ficaram fora das métricas HTTP.
+## Solução de problemas
+
+**Dashboards sem dados nos últimos minutos (ou "No data" logo depois de subir).** O relógio do WSL
+pode se adiantar em relação ao do Windows, comum depois de suspender a máquina. O Prometheus grava as
+amostras no horário do WSL, e o Grafana consulta até o "agora" do navegador: a diferença some do
+gráfico. Para conferir, compare `date -u` no WSL com o relógio do Windows. Para corrigir, sincronize
+o relógio do WSL (por exemplo, `sudo hwclock -s` dentro dele) ou reinicie o WSL (`wsl --shutdown`,
+que derruba todos os containers).
+
+**Um serviço não aparece no Tempo ou no Loki.** Confira se `MANAGEMENT_OTLP_TRACING_ENDPOINT` e
+`MANAGEMENT_OTLP_LOGGING_ENDPOINT` estão definidos para ele e se o Collector está no ar (alvo
+`otel-collector` em *Status → Targets* do Prometheus).

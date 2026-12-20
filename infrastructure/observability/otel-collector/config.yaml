@@ -1,0 +1,80 @@
+# OpenTelemetry Collector: ponto único de entrada de traces e logs.
+# Os serviços enviam por OTLP; o Collector encaminha cada sinal ao seu backend:
+#   traces -> Tempo; logs -> Loki; métricas derivadas dos spans -> Prometheus (que as coleta daqui).
+# As métricas dos próprios serviços não passam por aqui: o Prometheus coleta /actuator/prometheus.
+# Trocar ou acrescentar um backend muda só este arquivo, nunca os serviços.
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+# Métricas calculadas a partir dos spans, para os dashboards de tracing:
+#   spanmetrics  -> chamadas, erros e duração por serviço e operação (operações lentas, falhas)
+#   servicegraph -> requisições entre serviços (o mapa de dependências do Grafana)
+connectors:
+  spanmetrics:
+    namespace: traces.span.metrics
+    histogram:
+      unit: s # traces_span_metrics_duration_seconds_*, no padrão do Prometheus
+      explicit:
+        buckets: [5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2.5s, 5s, 10s]
+    metrics_flush_interval: 15s
+  servicegraph:
+    latency_histogram_buckets: [5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2.5s, 5s, 10s]
+    store:
+      ttl: 10s
+      max_items: 1000
+    metrics_flush_interval: 15s
+
+processors:
+  # Protege o Collector de picos: recusa dados antes de estourar o limite de memória do container.
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+  batch:
+    timeout: 5s
+
+exporters:
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true # rede interna do Compose
+
+  # Loki 3 recebe OTLP nativo; o exporter acrescenta /v1/logs.
+  otlphttp/loki:
+    endpoint: http://loki:3100/otlp
+
+  # Métricas dos spans, expostas para o Prometheus coletar (pull).
+  prometheus:
+    endpoint: 0.0.0.0:8889
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp/tempo, spanmetrics, servicegraph]
+    metrics/spans:
+      receivers: [spanmetrics, servicegraph]
+      exporters: [prometheus]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/loki]
+
+  # Métricas do próprio Collector (dados recebidos, recusados, exportados), coletadas pelo Prometheus.
+  telemetry:
+    logs:
+      level: warn
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888

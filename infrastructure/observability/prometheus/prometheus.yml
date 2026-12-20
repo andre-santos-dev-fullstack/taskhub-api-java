@@ -1,0 +1,65 @@
+# Prometheus: coleta e armazena métricas.
+#   - serviços: /actuator/prometheus de cada um (Micrometer); o label "job" é o nome do serviço
+#   - otel-collector: métricas derivadas dos spans (spanmetrics e servicegraph)
+#   - rabbitmq: plugin rabbitmq_prometheus
+#   - a própria stack de observabilidade (o "up" de cada alvo)
+# Exemplars ligados (--enable-feature=exemplar-storage): pontos de latência levam o trace_id, e o
+# Grafana abre o trace a partir do gráfico.
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: api-gateway
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["api-gateway:8080"]
+
+  - job_name: catalog-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["catalog-service:8080"]
+
+  - job_name: order-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["order-service:8080"]
+
+  - job_name: notification-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["notification-service:8080"]
+
+  # Métricas dos spans (traces_span_metrics_*, traces_service_graph_*). Os labels service_name,
+  # client e server vêm dos spans; o job fica "otel-collector".
+  - job_name: otel-collector
+    static_configs:
+      - targets: ["otel-collector:8889"]
+
+  - job_name: otel-collector-internal
+    static_configs:
+      - targets: ["otel-collector:8888"]
+
+  # RabbitMQ: /metrics/per-object traz os números por fila (mensagens prontas, não confirmadas,
+  # consumidores), necessários no dashboard, além dos totais do broker.
+  - job_name: rabbitmq
+    metrics_path: /metrics/per-object
+    static_configs:
+      - targets: ["rabbitmq:15692"]
+
+  - job_name: tempo
+    static_configs:
+      - targets: ["tempo:3200"]
+
+  - job_name: loki
+    static_configs:
+      - targets: ["loki:3100"]
+
+  - job_name: grafana
+    static_configs:
+      - targets: ["grafana:3000"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

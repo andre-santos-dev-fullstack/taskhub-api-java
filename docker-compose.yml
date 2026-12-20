@@ -1,4 +1,4 @@
-# MicroCommerce Java: ambiente completo.
+# MicroCommerce Java: ambiente completo, com observabilidade.
 #   docker compose up -d --build
 # Variáveis opcionais em .env (veja .env.example); sem .env, valem os padrões abaixo.
 #
@@ -20,6 +20,16 @@ x-rabbitmq-env: &rabbitmq-env
   SPRING_RABBITMQ_HOST: rabbitmq
   SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-microcommerce}
   SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-microcommerce}
+
+# Traces e logs de todos os serviços: OTLP/HTTP para o Collector. As métricas não passam por ele:
+# o Prometheus coleta /actuator/prometheus de cada serviço.
+x-otel-env: &otel-env
+  MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
+  MANAGEMENT_OTLP_LOGGING_ENDPOINT: http://otel-collector:4318/v1/logs
+
+x-otel-dependency: &otel-dependency
+  otel-collector:
+    condition: service_started
 
 services:
 
@@ -60,6 +70,7 @@ services:
     ports:
       - "${RABBITMQ_PORT:-5672}:5672"
       - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+      # 15692 (métricas do plugin rabbitmq_prometheus) fica só na rede interna, para o Prometheus.
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
@@ -68,12 +79,14 @@ services:
       timeout: 10s
       retries: 10
       start_period: 20s
-    networks: [backend]
+    # Na rede de observabilidade também: o Prometheus coleta as métricas do broker.
+    networks: [backend, observability]
     restart: unless-stopped
 
   # ---------- serviços ----------
   # Catalog, Order e Notification ficam expostos no host porque o front os consulta direto (health
   # checks e /api/notifications, pelo proxy do Vite). Num ambiente real, só o gateway seria publicado.
+  # Todos estão nas duas redes: backend (banco, broker, entre si) e observability (Collector, Prometheus).
 
   catalog-service:
     build:
@@ -82,16 +95,18 @@ services:
     image: microcommerce-java/catalog-service:latest
     container_name: microcommerce-java-catalog
     environment:
+      <<: *otel-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${CATALOG_DB:-microcommerce_catalog}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-microcommerce}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-microcommerce}
     ports:
       - "${CATALOG_PORT:-5001}:8080"
     depends_on:
+      <<: *otel-dependency
       postgres:
         condition: service_healthy
     healthcheck: *java-healthcheck
-    networks: [backend]
+    networks: [backend, observability]
     restart: unless-stopped
 
   order-service:
@@ -101,7 +116,7 @@ services:
     image: microcommerce-java/order-service:latest
     container_name: microcommerce-java-order
     environment:
-      <<: *rabbitmq-env
+      <<: [*rabbitmq-env, *otel-env]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${ORDER_DB:-microcommerce_order}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-microcommerce}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-microcommerce}
@@ -109,6 +124,7 @@ services:
     ports:
       - "${ORDER_PORT:-5002}:8080"
     depends_on:
+      <<: *otel-dependency
       postgres:
         condition: service_healthy
       rabbitmq:
@@ -116,7 +132,7 @@ services:
       catalog-service:
         condition: service_healthy
     healthcheck: *java-healthcheck
-    networks: [backend]
+    networks: [backend, observability]
     restart: unless-stopped
 
   notification-service:
@@ -126,14 +142,15 @@ services:
     image: microcommerce-java/notification-service:latest
     container_name: microcommerce-java-notification
     environment:
-      <<: *rabbitmq-env
+      <<: [*rabbitmq-env, *otel-env]
     ports:
       - "${NOTIFICATION_PORT:-5003}:8080"
     depends_on:
+      <<: *otel-dependency
       rabbitmq:
         condition: service_healthy
     healthcheck: *java-healthcheck
-    networks: [backend]
+    networks: [backend, observability]
     restart: unless-stopped
 
   api-gateway:
@@ -143,28 +160,152 @@ services:
     image: microcommerce-java/api-gateway:latest
     container_name: microcommerce-java-gateway
     environment:
+      <<: *otel-env
       CATALOG_SERVICE_URL: http://catalog-service:8080
       ORDER_SERVICE_URL: http://order-service:8080
     ports:
       - "${GATEWAY_PORT:-5000}:8080"
     depends_on:
+      <<: *otel-dependency
       catalog-service:
         condition: service_healthy
       order-service:
         condition: service_healthy
     healthcheck: *java-healthcheck
-    networks: [backend]
+    networks: [backend, observability]
+    restart: unless-stopped
+
+  # ---------- observabilidade ----------
+  # Mesmas imagens da versão .NET. Tempo, Loki e o Collector usam imagens mínimas (sem shell nem
+  # curl): em vez de health check do Docker, o Prometheus coleta o /metrics de cada um, e a métrica
+  # "up" mostra se estão no ar. Só Grafana e Prometheus ficam expostos no host.
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    container_name: microcommerce-java-otel-collector
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./infrastructure/observability/otel-collector/config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      # Só no localhost: permite que serviços rodando fora do Docker também enviem telemetria.
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+    depends_on:
+      - loki
+      - tempo
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+    networks: [observability]
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    container_name: microcommerce-java-prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=7d"
+      # Exemplars: pontos de latência com trace_id, para abrir o trace a partir do gráfico.
+      - "--enable-feature=exemplar-storage"
+    volumes:
+      - ./infrastructure/observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512M }
+    networks: [observability]
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.7.11
+    container_name: microcommerce-java-loki
+    command: ["-config.file=/etc/loki/config.yaml"]
+    volumes:
+      - ./infrastructure/observability/loki/config.yaml:/etc/loki/config.yaml:ro
+      - loki-data:/loki
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512M }
+    networks: [observability]
+    restart: unless-stopped
+
+  tempo:
+    image: grafana/tempo:3.1.1
+    container_name: microcommerce-java-tempo
+    command: ["-config.file=/etc/tempo/config.yaml"]
+    volumes:
+      - ./infrastructure/observability/tempo/config.yaml:/etc/tempo/config.yaml:ro
+      - tempo-data:/var/tempo
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512M }
+    networks: [observability]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    container_name: microcommerce-java-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-microcommerce}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      # Página inicial: o dashboard de visão geral.
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/microcommerce-overview.json
+      # Sem envio de estatísticas de uso nem verificação de atualizações.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    volumes:
+      - ./infrastructure/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    depends_on:
+      - prometheus
+      - loki
+      - tempo
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    deploy:
+      resources:
+        # Grafana já usa ~380 MiB sem dashboards abertos: 768M dá margem para as consultas dos painéis.
+        limits: { cpus: "0.5", memory: 768M }
+    networks: [observability]
     restart: unless-stopped
 
 networks:
   backend:
     name: microcommerce-java-backend
+  observability:
+    name: microcommerce-java-observability
 
 # PostgreSQL e RabbitMQ usam os mesmos volumes do projeto .NET (nomes fixos): é isso que faz a troca
 # de implementação manter os dados. O Compose avisa que o volume "foi criado por outro projeto" quando
 # o .NET subiu primeiro; o aviso é esperado.
+# Os volumes de observabilidade são próprios: os nomes das métricas e os dashboards diferem dos do .NET.
 volumes:
   postgres-data:
     name: microcommerce-postgres-data
   rabbitmq-data:
     name: microcommerce-rabbitmq-data
+  prometheus-data:
+    name: microcommerce-java-prometheus-data
+  loki-data:
+    name: microcommerce-java-loki-data
+  tempo-data:
+    name: microcommerce-java-tempo-data
+  grafana-data:
+    name: microcommerce-java-grafana-data
